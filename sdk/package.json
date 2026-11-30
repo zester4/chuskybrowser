@@ -5,10 +5,15 @@
   "type": "module",
   "main": "chusky-client.mjs",
   "exports": {
-    ".": "./chusky-client.mjs"
+    ".": {
+      "types": "./chusky-client.d.ts",
+      "import": "./chusky-client.mjs",
+      "default": "./chusky-client.mjs"
+    }
   },
   "files": [
     "chusky-client.mjs",
+    "chusky-client.d.ts",
     "lib-env.mjs",
     "cli.mjs",
     "README.md"
@@ -34,5 +39,6 @@
   ],
   "bin": {
     "cb": "./cli.mjs"
-  }
+  },
+  "types": "chusky-client.d.ts"
 }
