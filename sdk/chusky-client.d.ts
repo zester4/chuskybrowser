@@ -82,6 +82,8 @@ export declare class ChuskyClient {
   snapshot(tabId: string, options?: { offset?: number }): Promise<Snapshot>;
   screenshot(tabId: string): Promise<Buffer>;
   links(tabId: string, options?: { offset?: number; limit?: number }): Promise<unknown>;
+  downloads(tabId: string): Promise<unknown>;
+  listTraces(): Promise<unknown>;
   extract(tabId: string, options?: { kinds?: string[]; schema?: unknown }): Promise<unknown>;
 
   // Actions

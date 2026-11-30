@@ -152,6 +152,51 @@ class ChuskyClient:
         return out.get("url")
 
 
+    # ----- more tab operations -----
+
+    def list_tabs(self):
+        return self._call("GET", "/tabs")
+
+    def delete_group(self, session_key):
+        """Close every tab that shares one session_key."""
+        return self._call("DELETE", f"/tabs/group/{_enc(session_key)}")
+
+    def back(self, tab_id):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/back")
+
+    def forward(self, tab_id):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/forward")
+
+    def refresh(self, tab_id):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/refresh")
+
+    def links(self, tab_id, offset=None, limit=None):
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/links", query={"offset": offset, "limit": limit})
+
+    def downloads(self, tab_id):
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/downloads")
+
+    def extract(self, tab_id, kinds=None, schema=None):
+        """Read structured data such as prices, listings, tables or JSON-LD. Read-only."""
+        if kinds and schema:
+            raise ChuskyError("Pass kinds or schema, not both.")
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/extract", body={"kinds": kinds, "schema": schema})
+
+    def select(self, tab_id, ref=None, selector=None, option=None):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/select", body={"ref": ref, "selector": selector, "option": option})
+
+    def wait(self, tab_id, selector=None, timeout=None):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/wait", body={"selector": selector, "timeout": timeout})
+
+    def upload(self, tab_id, path, ref=None, selector=None, timeout=None):
+        """Attach a file to a file input on the page. The file must already be uploaded for this user."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/upload",
+                          body={"path": path, "ref": ref, "selector": selector, "timeout": timeout})
+
+    def list_traces(self):
+        return self._call("GET", f"/sessions/{_enc(self.user_id)}/traces")
+
+
     # ----- login vault -----
 
     def save_login(self, site, password, username="", label=None, allowed_hosts=None):
