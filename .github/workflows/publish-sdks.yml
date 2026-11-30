@@ -1,0 +1,114 @@
+name: Publish SDKs
+
+# Releases are made by pushing a tag:
+#   sdk-js-v2.1.0   publishes chuskybrowser-sdk (npm) from sdk/
+#   sdk-py-v1.26.0  publishes chuskybrowser (PyPI) from sdk-python/
+# The tag version must match the version in the package file, or the job fails.
+# The existing `v*` tags still publish the server package and are not affected.
+
+on:
+  push:
+    tags:
+      - 'sdk-js-v*'
+      - 'sdk-py-v*'
+  pull_request:
+    paths:
+      - 'sdk/**'
+      - 'sdk-python/**'
+      - '.github/workflows/publish-sdks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-sdks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-js:
+    name: Check JavaScript SDK package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dry-run the npm package
+        working-directory: sdk
+        run: npm pack --dry-run
+
+  check-py:
+    name: Check Python SDK package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Build and check the wheel and sdist
+        working-directory: sdk-python
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check dist/*
+
+  publish-js:
+    name: Publish chuskybrowser-sdk to npm
+    if: startsWith(github.ref, 'refs/tags/sdk-js-v')
+    needs: check-js
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # provenance: npm links the package to this build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Check the tag matches package.json
+        run: |
+          TAG_VERSION="${GITHUB_REF#refs/tags/sdk-js-v}"
+          PKG_VERSION="$(node -p "require('./sdk/package.json').version")"
+          echo "tag=$TAG_VERSION package.json=$PKG_VERSION"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag $TAG_VERSION does not match sdk/package.json $PKG_VERSION"
+            exit 1
+          fi
+      - name: Publish
+        working-directory: sdk
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  publish-py:
+    name: Publish chuskybrowser to PyPI
+    if: startsWith(github.ref, 'refs/tags/sdk-py-v')
+    needs: check-py
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Check the tag matches pyproject.toml
+        run: |
+          TAG_VERSION="${GITHUB_REF#refs/tags/sdk-py-v}"
+          PKG_VERSION="$(python -c "import tomllib; print(tomllib.load(open('sdk-python/pyproject.toml','rb'))['project']['version'])")"
+          echo "tag=$TAG_VERSION pyproject=$PKG_VERSION"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag $TAG_VERSION does not match sdk-python/pyproject.toml $PKG_VERSION"
+            exit 1
+          fi
+      - name: Build
+        working-directory: sdk-python
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+      - name: Publish
+        working-directory: sdk-python
+        run: python -m twine upload dist/*
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
