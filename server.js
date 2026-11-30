@@ -9,6 +9,7 @@ import { expandMacro } from './lib/macros.js';
 import { getSearchFallbacks } from './lib/search-fallbacks.js';
 import { hasGoogleOrganicResults } from './lib/google-serp.js';
 import { loadConfig } from './lib/config.js';
+import { startVaultBackups } from './lib/vault-backup.js';
 import { createAgentCardService } from './agentcard/src/index.js';
 import { createUsageReporter } from './lib/usage-events.js';
 import { createVault, parseMasterKey } from './lib/vault.js';
@@ -198,6 +199,10 @@ if (process.env.CHUSKY_VAULT_KEY && process.env.CHUSKY_VAULT_FILE) {
     vaultError = err.message;
     log('error', 'login vault not started', { error: err.message });
   }
+}
+// Daily encrypted copy of the vault file to R2, when the R2_* settings are present.
+if (vault && process.env.CHUSKY_VAULT_FILE) {
+  startVaultBackups({ config: CONFIG.vaultBackup, filePath: process.env.CHUSKY_VAULT_FILE, log });
 }
 const vaultReady = (res) => {
   if (vault) return true;
