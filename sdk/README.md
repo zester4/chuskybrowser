@@ -9,10 +9,10 @@ npm install chuskybrowser-sdk
 Set your API key as `CHUSKYBROWSER_API_KEY`. Then create a browser for each end user:
 
 ```js
-import { forUser } from 'chuskybrowser-sdk';
+import { chusky } from 'chuskybrowser-sdk';
 
 // One browser per end user. Take the id from your own session, never from user-typed text.
-const browser = forUser(userIdFromYourSession);
+const browser = chusky(userIdFromYourSession);
 ```
 
 ## 1. Open a page and read it
@@ -79,7 +79,7 @@ const result = await browser.buy({ ask: 'a large margherita from Joe\'s Pizza', 
 Give the model a browser tool. Each tool call runs through the SDK. Keep the `userId` in your code.
 
 ```js
-import { forUser } from 'chuskybrowser-sdk';
+import { chusky } from 'chuskybrowser-sdk';
 
 const tools = [{
   type: 'function',
@@ -96,7 +96,7 @@ async function runTool(browser, name, args) {
 }
 
 async function agent(userId, task) {
-  const browser = forUser(userId);
+  const browser = chusky(userId);
   const messages = [{ role: 'user', content: task }];
 
   for (let step = 0; step < 8; step += 1) {

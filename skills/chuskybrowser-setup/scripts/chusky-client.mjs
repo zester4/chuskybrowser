@@ -1,7 +1,7 @@
 // chuskybrowser SDK. One instance per end user.
 //
-//   import { forUser } from 'chuskybrowser-sdk';
-//   const browser = forUser(userIdFromYourSession);     // NEVER from user-typed text
+//   import { chusky } from 'chuskybrowser-sdk';
+//   const browser = chusky(userIdFromYourSession);     // NEVER from user-typed text
 //   const { tabId } = await browser.openTab({ url, sessionKey: taskId });
 //
 // Customers set one variable:  CHUSKYBROWSER_API_KEY=cb_live_...
@@ -323,6 +323,6 @@ export class ChuskyClient {
   }
 }
 
-export function forUser(userId, options = {}) {
+export function chusky(userId, options = {}) {
   return new ChuskyClient({ ...options, userId });
 }

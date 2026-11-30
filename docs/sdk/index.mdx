@@ -16,7 +16,7 @@ The chuskybrowser SDK is a small JavaScript client for the chuskybrowser server.
 ## How it fits together
 
 1. Your backend knows which user is making the request.
-2. It creates a client for that user with `forUser(userId)`.
+2. It creates a client for that user with `chusky(userId)`.
 3. The client calls the chuskybrowser server with your access key.
 4. Your agent works in a tab, and a person can take over when needed.
 
@@ -25,7 +25,7 @@ The SDK never sends the access key to a browser. Keep your calls on the server.
 ## Read next
 
 - [Quickstart](/docs/quickstart): run your first session in a few minutes.
-- [Client and configuration](/docs/client): settings and the `forUser` helper.
+- [Client and configuration](/docs/client): settings and the `chusky` helper.
 - [Command line (cb)](/docs/cli): open, read, act and hand off a tab from your terminal.
 - [Python client](/docs/python): the same calls from Python, with no dependencies.
 - [Use the API with curl](/docs/curl): the same calls with plain HTTP, for any language or terminal.

@@ -28,10 +28,10 @@ Running your own server? Use `CHUSKY_BASE_URL` and `CHUSKY_ACCESS_KEY` instead, 
 ## 3. Run a session
 
 ```js
-import { forUser } from './chusky-client.mjs';
+import { chusky } from './chusky-client.mjs';
 
 // The user ID comes from your own authenticated session.
-const browser = forUser('customer-42');
+const browser = chusky('customer-42');
 
 const { tabId } = await browser.openTab({
   url: 'https://example.com',

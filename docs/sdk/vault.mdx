@@ -20,10 +20,10 @@ The login vault stores a user's site logins, encrypted. The browser fills them i
 ## Save a login
 
 ```js
-import { forUser } from 'chuskybrowser-sdk';
+import { chusky } from 'chuskybrowser-sdk';
 
 // In your own server code, after the user has entered their details on your settings page.
-const browser = forUser(userIdFromYourSession);
+const browser = chusky(userIdFromYourSession);
 const saved = await browser.saveLogin({
   site: 'https://shop.example.com/login',
   username: 'alex@example.com',

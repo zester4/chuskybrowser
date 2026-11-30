@@ -6,12 +6,12 @@ description: How to create a client for a user, and which settings it reads.
 ## Create a client for a user
 
 ```js
-import { forUser } from './chusky-client.mjs';
+import { chusky } from './chusky-client.mjs';
 
-const browser = forUser('customer-42');
+const browser = chusky('customer-42');
 ```
 
-`forUser` returns a client that is bound to one user. Every call it makes is scoped to that user ID.
+`chusky` returns a client that is bound to one user. Every call it makes is scoped to that user ID.
 
 **Always take the user ID from your own authenticated session.** Never take it from text a user types, from a page, or from an agent's output. Each user's cookies, storage and tabs are separate, so a wrong ID would give one user another user's browser.
 

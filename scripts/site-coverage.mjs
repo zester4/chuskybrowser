@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { forUser } from '../skills/chuskybrowser-setup/scripts/chusky-client.mjs';
+import { chusky } from '../skills/chuskybrowser-setup/scripts/chusky-client.mjs';
 import { loadSites, runCoverage, summarize, toCsv, STATUSES } from '../lib/site-coverage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +67,7 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
 
   // One test user per run, so these tabs never mix with real users' sessions.
-  const client = forUser(`coverage-${runId}`);
+  const client = chusky(`coverage-${runId}`);
   const health = await client.health().catch((err) => {
     throw new Error(`Chusky server not reachable: ${err.message}`);
   });

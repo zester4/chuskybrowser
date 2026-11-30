@@ -8,9 +8,9 @@ Payments use the user's own card. The agent never sees the card number. Each pur
 ## Store a card
 
 ```js
-import { forUser } from 'chuskybrowser-sdk';
+import { chusky } from 'chuskybrowser-sdk';
 
-const browser = forUser(userId);
+const browser = chusky(userId);
 const enrol = await browser.enrolCard();
 // Send the link in the response to the user. They enter their card there.
 ```
