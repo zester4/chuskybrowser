@@ -152,5 +152,43 @@ class ChuskyClient:
         return out.get("url")
 
 
+    # ----- login vault -----
+
+    def save_login(self, site, password, username="", label=None, allowed_hosts=None):
+        """Save a site login for this user. The password is encrypted and never returned."""
+        if not site or not isinstance(password, str):
+            raise ChuskyError("save_login needs a site and a password.")
+        return self._call("POST", "/vault/logins", body={
+            "site": site, "username": username or "", "password": password,
+            "label": label, "allowedHosts": allowed_hosts,
+        })
+
+    def list_logins(self):
+        """The user's saved logins: id, site, hosts and label. No usernames or passwords."""
+        return self._call("GET", "/vault/logins")
+
+    def delete_login(self, login_id):
+        if not login_id:
+            raise ChuskyError("delete_login needs a login_id.")
+        return self._call("DELETE", f"/vault/logins/{_enc(login_id)}")
+
+    def fill_login(self, tab_id, login_id, submit=False, handoff=True):
+        """Fill a saved login into the sign-in form on a tab.
+
+        Raises ChuskyError with code 'verification_code_needed' when the site asks for a code.
+        The tab is then handed to the person, so ask them for the code and do not retry.
+        """
+        if not login_id:
+            raise ChuskyError("fill_login needs a login_id.")
+        data = self._call("POST", f"/tabs/{_enc(tab_id)}/vault/fill",
+                          body={"loginId": login_id, "submit": submit, "handoff": handoff})
+        if data and data.get("ok") is True and data.get("status") == "password_filled":
+            return data
+        if data and data.get("status") == "needs_code":
+            raise ChuskyError("This site asks for a verification code. The person must enter it in the live view.",
+                              status=409, code="verification_code_needed", body=data)
+        raise ChuskyError(f"The login was not filled (status: {(data or {}).get('status', 'unknown')}).",
+                          status=422, code=(data or {}).get("status", "login_not_filled"), body=data)
+
 def _enc(value):
     return urllib.parse.quote(str(value), safe="")
