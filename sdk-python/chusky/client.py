@@ -72,6 +72,9 @@ class ChuskyClient:
         else:
             payload = {"userId": self.user_id, **(body or {})}
             data = json.dumps({k: v for k, v in payload.items() if v is not None}).encode("utf-8")
+            if query is not None:
+                params = {"userId": self.user_id, **query}
+                url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         headers = {"Authorization": f"Bearer {self._key}"}
         if data is not None:
             headers["Content-Type"] = "application/json"
@@ -136,6 +139,10 @@ class ChuskyClient:
         return self._call("DELETE", f"/sessions/{_enc(self.user_id)}")
 
     # ----- handoff to a person -----
+
+    def checkpoint(self, tab_id):
+        """Hand the tab to a person at a captcha, sign-in or confirmation step. Same as start_handoff with defaults."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/checkpoint")
 
     def start_handoff(self, tab_id, reason, idle_ms=None):
         if not reason:
@@ -234,6 +241,120 @@ class ChuskyClient:
                               status=409, code="verification_code_needed", body=data)
         raise ChuskyError(f"The login was not filled (status: {(data or {}).get('status', 'unknown')}).",
                           status=422, code=(data or {}).get("status", "login_not_filled"), body=data)
+
+    # ----- cards, purchases, presets, merchants -----
+    # Card numbers never reach your backend or the agent. The user adds a card on the vault page.
+
+    def enrol_card(self, add_another=False):
+        """Start adding a card. Returns status 'has_card', or 'link' with a url to send to the user."""
+        return self._call("POST", "/agentcard/vault/enrol", body={"addAnother": add_another})
+
+    def enrol_status(self, session_id):
+        """Check an enrolment link. Status is pending, linked, expired or conflict."""
+        return self._call("GET", f"/agentcard/vault/sessions/{_enc(session_id)}")
+
+    def list_cards(self):
+        """List the user's cards: brand, last four digits and expiry. Card numbers are never returned."""
+        return self._call("GET", "/agentcard/vault/cards")
+
+    def placeholder(self, card_id):
+        return self._call("GET", "/agentcard/cards/placeholder", query={"cardId": card_id})
+
+    def send_enrol_link(self):
+        return self._call("POST", "/agentcard/vault/send-link")
+
+    def disconnect_vault(self):
+        """Disconnect the vault. The cards stay in the user's vault."""
+        return self._call("DELETE", "/agentcard/vault/connection")
+
+    def erase_card_data(self):
+        """Erase everything held for this user. Use only when the user asks to delete their payment data."""
+        return self._call("DELETE", "/agentcard/users")
+
+    def merchants(self, kind=None, q=None, limit=None, cursor=None):
+        return self._call("GET", "/agentcard/merchants",
+                          query={"kind": kind, "q": q, "limit": limit, "cursor": cursor})
+
+    def processors(self):
+        return self._call("GET", "/agentcard/processors")
+
+    def commerce_tool(self):
+        """The full input schema for buy()."""
+        return self._call("GET", "/agentcard/commerce/tool")
+
+    def buy(self, **fields):
+        """Buy in one call from plain words, e.g. buy(ask='Order a large flat white from Cafe Example')."""
+        return self._call("POST", "/agentcard/commerce/buy", body=fields)
+
+    def create_purchase(self, merchant, amount, currency, checkout_origin=None, card_id=None):
+        return self._call("POST", "/agentcard/purchases", body={
+            "merchant": merchant, "amount": amount, "currency": currency,
+            "checkoutOrigin": checkout_origin, "cardId": card_id,
+        })
+
+    def prepare_purchase(self, merchant, amount, currency, psp, merchant_origin,
+                         card_id=None, checkout_key=None):
+        """Prepare a purchase for the user to approve on their device. Returns purchaseId and approvalUrl."""
+        return self._call("POST", "/agentcard/purchases/prepare", body={
+            "merchant": merchant, "amount": amount, "currency": currency, "psp": psp,
+            "merchantOrigin": merchant_origin, "cardId": card_id, "checkoutKey": checkout_key,
+        })
+
+    def list_purchases(self):
+        return self._call("GET", "/agentcard/purchases")
+
+    def get_purchase(self, purchase_id):
+        return self._call("GET", f"/agentcard/purchases/{_enc(purchase_id)}")
+
+    def cancel_purchase(self, purchase_id):
+        """Cancel only while the purchase waits for approval."""
+        return self._call("POST", f"/agentcard/purchases/{_enc(purchase_id)}/cancel")
+
+    def refresh_purchase(self, purchase_id):
+        """Read the latest status from the payment provider. Use when an update seems late."""
+        return self._call("POST", f"/agentcard/purchases/{_enc(purchase_id)}/refresh")
+
+    def report_outcome(self, purchase_id, outcome):
+        """Report a charge that was not seen. outcome is a dict such as {'outcome': 'charged', 'amount': 2306}."""
+        return self._call("POST", f"/agentcard/purchases/{_enc(purchase_id)}/outcome", body=dict(outcome))
+
+    def list_presets(self):
+        return self._call("GET", "/agentcard/presets")
+
+    def get_preset(self, label):
+        return self._call("GET", f"/agentcard/presets/{_enc(label)}")
+
+    def set_preset(self, label, rules):
+        """Create or replace a spending preset, e.g. set_preset('everyday', {'perDayCents': 10000, 'currencies': ['usd']})."""
+        return self._call("PUT", f"/agentcard/presets/{_enc(label)}", body={"rules": rules})
+
+    def delete_preset(self, label):
+        return self._call("DELETE", f"/agentcard/presets/{_enc(label)}")
+
+    def attach_preset(self, label, card_id):
+        return self._call("POST", f"/agentcard/presets/{_enc(label)}/attach", body={"cardId": card_id})
+
+    def arm_payment(self, tab_id, merchant, amount, currency, checkout_origin=None, card_id=None):
+        """Arm a card for the checkout on this tab. Returns an attachmentId. The card request waits for approval."""
+        return self._call("POST", f"/agentcard/tabs/{_enc(tab_id)}/payment", body={
+            "merchant": merchant, "amount": amount, "currency": currency,
+            "checkoutOrigin": checkout_origin, "cardId": card_id,
+        })
+
+    def payment_status(self, tab_id, attachment_id):
+        """Phase is idle, pending or completed. When pending, approvalUrl is the link to send to the user."""
+        return self._call("GET", f"/agentcard/tabs/{_enc(tab_id)}/payment/{_enc(attachment_id)}")
+
+    def confirm_order(self, tab_id, attachment_id, order_id=None, confirmed_without_order_id=None):
+        """Record the merchant order. The order counts as complete only after this call."""
+        return self._call("POST", f"/agentcard/tabs/{_enc(tab_id)}/payment/{_enc(attachment_id)}/order",
+                          body={"orderId": order_id, "confirmedWithoutOrderId": confirmed_without_order_id},
+                          query={})
+
+    def disarm_payment(self, tab_id, attachment_id):
+        """Cancel an armed payment, e.g. when the user decides not to buy."""
+        return self._call("DELETE", f"/agentcard/tabs/{_enc(tab_id)}/payment/{_enc(attachment_id)}")
+
 
 def _enc(value):
     return urllib.parse.quote(str(value), safe="")
