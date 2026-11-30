@@ -1966,7 +1966,7 @@ function scheduleBrowserWarmRetry(delayMs = 5000) {
       log('info', 'background browser warm retry succeeded', { ms: Date.now() - start });
     } catch (err) {
       if (isFatalInstallError(err)) {
-        log('error', 'browser unavailable: Camoufox binaries are not installed; aborting retry loop', {
+        log('error', 'browser unavailable: browser binaries are not installed; aborting retry loop', {
           error: err.message,
           remediation: camoufoxInstallRemediation(),
         });
@@ -2110,7 +2110,7 @@ function getExternalCamoufoxLaunch() {
     externalCamoufoxLaunch = prepareExternalCamoufoxExecutable(CONFIG.camoufoxExecutablePath, {
       cacheDir: CONFIG.camoufoxCacheDir,
     });
-    log('info', 'using external camoufox executable', {
+    log('info', 'using external browser executable', {
       executablePath: externalCamoufoxLaunch.executablePath,
       resourceDir: externalCamoufoxLaunch.resourceDir,
     });
@@ -2328,7 +2328,7 @@ async function buildLaunchOptionsWithGeoipFallback(baseOptions, attemptMeta) {
     if (!baseOptions.geoip || !isCamoufoxGeoipError(err)) {
       throw err;
     }
-    log('warn', 'camoufox geoip setup failed; retrying launch options without geoip', {
+    log('warn', 'browser location setup failed; retrying launch without location matching', {
       ...attemptMeta,
       error: err.message,
     });
@@ -2355,15 +2355,15 @@ async function launchBrowserInstance() {
       if (os.platform() === 'linux' && !useDesktopWindow) {
         localVirtualDisplay = virtualDisplayRegistry.create();
         vdDisplay = await localVirtualDisplay.get();
-        log('info', 'xvfb virtual display started', { display: vdDisplay, attempt });
+        log('info', 'virtual display started', { display: vdDisplay, attempt });
       }
     } catch (err) {
-      log('warn', 'xvfb not available, falling back to headless', { error: err.message, attempt });
+      log('warn', 'virtual display not available, falling back to headless', { error: err.message, attempt });
       localVirtualDisplay = null;
     }
 
     const useVirtualDisplay = !!vdDisplay;
-    log('info', 'launching camoufox', {
+    log('info', 'launching browser', {
       hostOS,
       attempt,
       maxAttempts,
@@ -2444,7 +2444,7 @@ async function launchBrowserInstance() {
       attachBrowserCleanup(browser, localVirtualDisplay);
       pluginEvents.emit('browser:launched', { browser, display: vdDisplay });
 
-      log('info', 'camoufox launched', {
+      log('info', 'browser launched', {
         attempt,
         maxAttempts,
         virtualDisplay: useVirtualDisplay,
@@ -2456,7 +2456,7 @@ async function launchBrowserInstance() {
       return browser;
     } catch (err) {
       lastError = err;
-      log('warn', 'camoufox launch attempt failed', {
+      log('warn', 'browser launch attempt failed', {
         attempt,
         maxAttempts,
         error: err.message,
@@ -10023,7 +10023,7 @@ const server = app.listen(PORT, CONFIG.bindHost || undefined, async () => {
   }
   const tmpCleanup = cleanupOrphanedTempFiles({ tmpDir: os.tmpdir() });
   if (tmpCleanup.removed > 0) {
-    log('info', 'cleaned up orphaned camoufox temp files', tmpCleanup);
+    log('info', 'cleaned up orphaned browser temp files', tmpCleanup);
   }
   const profileCleanup = cleanupStaleFirefoxProfiles();
   if (profileCleanup.removed > 0) {
@@ -10061,7 +10061,7 @@ const server = app.listen(PORT, CONFIG.bindHost || undefined, async () => {
     scheduleBrowserIdleShutdown();
   } catch (err) {
     if (isFatalInstallError(err)) {
-      log('error', 'browser pre-warm aborted: Camoufox binaries are not installed', {
+      log('error', 'browser pre-warm aborted: browser binaries are not installed', {
         error: err.message,
         remediation: camoufoxInstallRemediation(),
       });
