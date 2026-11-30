@@ -48,3 +48,7 @@ bench-results/
 # Local customer keys (hashed) for testing
 .chusky-keys.json
 .chusky-keys.json.tmp
+
+# Python bytecode
+__pycache__/
+*.pyc
