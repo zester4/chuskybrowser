@@ -1,16 +1,22 @@
 name: Publish SDKs
 
-# Releases are made by pushing a tag:
-#   sdk-js-v2.1.0   publishes chuskybrowser-sdk (npm) from sdk/
-#   sdk-py-v1.26.0  publishes chuskybrowser (PyPI) from sdk-python/
-# The tag version must match the version in the package file, or the job fails.
-# The existing `v*` tags still publish the server package and are not affected.
+# Automatic release. When a push to main changes the SDK code or its version, the
+# workflow checks the version in sdk/package.json and sdk-python/pyproject.toml.
+# A version that is not yet on npm or PyPI is published. A version that already
+# exists is skipped, so re-pushing is safe. To release, bump the version and push.
+#
+# Needs repository secrets: NPM_TOKEN (npm automation token), PYPI_TOKEN (PyPI API token).
+# Without a secret, that registry is skipped and the checks still run.
+#
+# workflow_dispatch publishes whatever versions are not yet on the registries.
 
 on:
   push:
-    tags:
-      - 'sdk-js-v*'
-      - 'sdk-py-v*'
+    branches: [main]
+    paths:
+      - 'sdk/**'
+      - 'sdk-python/**'
+      - '.github/workflows/publish-sdks.yml'
   pull_request:
     paths:
       - 'sdk/**'
@@ -22,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-sdks-${{ github.ref }}
+  group: publish-sdks
   cancel-in-progress: false
 
 jobs:
@@ -53,10 +59,63 @@ jobs:
           python -m build
           python -m twine check dist/*
 
+  plan:
+    name: Decide what to publish
+    if: github.event_name != 'pull_request'
+    needs: [check-js, check-py]
+    runs-on: ubuntu-latest
+    outputs:
+      js_publish: ${{ steps.plan.outputs.js_publish }}
+      py_publish: ${{ steps.plan.outputs.py_publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Compare versions with the registries
+        id: plan
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          JS_VERSION="$(node -p "require('./sdk/package.json').version")"
+          JS_NAME="$(node -p "require('./sdk/package.json').name")"
+          PY_VERSION="$(python -c "import tomllib; print(tomllib.load(open('sdk-python/pyproject.toml','rb'))['project']['version'])")"
+          echo "npm: $JS_NAME@$JS_VERSION   pypi: chuskybrowser $PY_VERSION"
+
+          JS_PUBLISH=false
+          if [ -n "$NPM_TOKEN" ]; then
+            if npm view "$JS_NAME@$JS_VERSION" version >/dev/null 2>&1; then
+              echo "npm $JS_VERSION already published, skipping"
+            else
+              JS_PUBLISH=true
+            fi
+          else
+            echo "NPM_TOKEN is not set, skipping npm"
+          fi
+
+          PY_PUBLISH=false
+          if [ -n "$PYPI_TOKEN" ]; then
+            STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/chuskybrowser/$PY_VERSION/json")"
+            if [ "$STATUS" = "200" ]; then
+              echo "PyPI $PY_VERSION already published, skipping"
+            else
+              PY_PUBLISH=true
+            fi
+          else
+            echo "PYPI_TOKEN is not set, skipping PyPI"
+          fi
+
+          echo "js_publish=$JS_PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "py_publish=$PY_PUBLISH" >> "$GITHUB_OUTPUT"
+
   publish-js:
     name: Publish chuskybrowser-sdk to npm
-    if: startsWith(github.ref, 'refs/tags/sdk-js-v')
-    needs: check-js
+    if: needs.plan.outputs.js_publish == 'true'
+    needs: [plan]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -67,15 +126,6 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - name: Check the tag matches package.json
-        run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/sdk-js-v}"
-          PKG_VERSION="$(node -p "require('./sdk/package.json').version")"
-          echo "tag=$TAG_VERSION package.json=$PKG_VERSION"
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag $TAG_VERSION does not match sdk/package.json $PKG_VERSION"
-            exit 1
-          fi
       - name: Publish
         working-directory: sdk
         run: npm publish --provenance --access public
@@ -84,23 +134,14 @@ jobs:
 
   publish-py:
     name: Publish chuskybrowser to PyPI
-    if: startsWith(github.ref, 'refs/tags/sdk-py-v')
-    needs: check-py
+    if: needs.plan.outputs.py_publish == 'true'
+    needs: [plan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v4
         with:
           python-version: '3.12'
-      - name: Check the tag matches pyproject.toml
-        run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/sdk-py-v}"
-          PKG_VERSION="$(python -c "import tomllib; print(tomllib.load(open('sdk-python/pyproject.toml','rb'))['project']['version'])")"
-          echo "tag=$TAG_VERSION pyproject=$PKG_VERSION"
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag $TAG_VERSION does not match sdk-python/pyproject.toml $PKG_VERSION"
-            exit 1
-          fi
       - name: Build
         working-directory: sdk-python
         run: |
