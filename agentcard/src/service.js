@@ -11,6 +11,7 @@
  * Boot never fails because AgentCard is not configured. The routes answer 503
  * until credentials are present, so a deploy without them keeps working.
  */
+import { AGENTCARD_EVENT_TYPES } from '@agent-cards/commerce-sdk';
 import { createAgentCardApi, AgentCardError } from './api.js';
 import { createMemoryStore } from './store.js';
 import { createFileStore } from './file-store.js';
@@ -24,13 +25,11 @@ import { attachInterception, toRegistry } from './interception.js';
 import { createCommerce } from './commerce.js';
 import { createPlaceholders } from './placeholder.js';
 
-/** Events this integration subscribes to when its endpoint is registered. */
-export const SUBSCRIBED_EVENTS = [
-  'vault.session_linked',
-  'vault.card_stored',
-  'checkout_authorization.*',
-  'vault.payment_permission.updated',
-];
+/**
+ * Every event type AgentCard sends, from the SDK. A `*` entry does not turn on `purchase.message`,
+ * so each type is listed by name. Re-register the endpoint after changing this list.
+ */
+export const SUBSCRIBED_EVENTS = [...AGENTCARD_EVENT_TYPES];
 
 const REGISTRY_TTL_MS = 10 * 60 * 1000;
 
@@ -125,6 +124,7 @@ export function createAgentCardService(options) {
     config,
     fetchImpl: options.fetchImpl,
     api: lazyApi,
+    maxAmountCents: options.maxAmountCents === undefined ? DEFAULT_MAX_AMOUNT_CENTS : options.maxAmountCents,
     log,
   });
 
@@ -149,7 +149,7 @@ export function createAgentCardService(options) {
     webhooks,
     commerce,
     placeholders,
-    handlers: createHttpHandlers({ vault, checkout, account, webhooks, log, commerce, placeholders }),
+    handlers: createHttpHandlers({ vault, checkout, account, webhooks, log, commerce, placeholders, messages: { list: (userId) => store.listShopperMessages(userId) } }),
 
     /** Register this app's webhook endpoint. Run once per environment; the secret is shown once. */
     registerWebhookEndpoint({ url, description }) {

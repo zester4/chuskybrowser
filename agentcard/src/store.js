@@ -13,6 +13,8 @@
  */
 
 const CLOCK = () => new Date().toISOString();
+/** The most shopper messages kept per user. Older ones are dropped. */
+export const SHOPPER_MESSAGES_MAX = 200;
 
 /**
  * @param {{ now?: () => string, seenLimit?: number, onChange?: () => void }} [options]
@@ -30,6 +32,8 @@ export function createMemoryStore({ now = CLOCK, seenLimit = 10_000, onChange = 
   const seenEvents = new Set();
   /** @type {Map<string, object>} card id -> display record, from webhooks */
   const cardEvents = new Map();
+  /** @type {Map<string, Array<object>>} our user id -> shopper messages, oldest first, from webhooks */
+  const shopperMessages = new Map();
 
   const changed = () => onChange();
 
@@ -127,6 +131,21 @@ export function createMemoryStore({ now = CLOCK, seenLimit = 10_000, onChange = 
       return [...cardEvents.values()].map((c) => ({ ...c }));
     },
 
+    // ---- shopper messages (purchase.message, order.confirmed, order.updated) ----
+    /** Keep one message for the shopper, once per event id, the newest SHOPPER_MESSAGES_MAX. */
+    addShopperMessage(userId, message) {
+      const list = shopperMessages.get(userId) ?? [];
+      if (list.some((m) => m.eventId === message.eventId)) return false;
+      list.push({ ...message, at: now() });
+      if (list.length > SHOPPER_MESSAGES_MAX) list.splice(0, list.length - SHOPPER_MESSAGES_MAX);
+      shopperMessages.set(userId, list);
+      changed();
+      return true;
+    },
+    listShopperMessages(userId) {
+      return (shopperMessages.get(userId) ?? []).map((m) => ({ ...m }));
+    },
+
     // ---- webhook de-duplication ----
     /** True the first time an event id is seen. */
     markEventSeen(eventId) {
@@ -167,18 +186,20 @@ export function createMemoryStore({ now = CLOCK, seenLimit = 10_000, onChange = 
         purchaseEvents: [...purchaseEvents.entries()],
         seenEvents: [...seenEvents],
         cardEvents: [...cardEvents.entries()],
+        shopperMessages: [...shopperMessages.entries()],
       };
     },
     /** Replace all state from a snapshot without triggering onChange. */
     restore(snapshot) {
       if (!snapshot || snapshot.version !== 1) throw new Error('Unsupported AgentCard state snapshot');
-      users.clear(); sessions.clear(); purchases.clear(); purchaseEvents.clear(); seenEvents.clear(); cardEvents.clear();
+      users.clear(); sessions.clear(); purchases.clear(); purchaseEvents.clear(); seenEvents.clear(); cardEvents.clear(); shopperMessages.clear();
       for (const [k, v] of snapshot.users) users.set(k, v);
       for (const [k, v] of snapshot.sessions) sessions.set(k, v);
       for (const [k, v] of snapshot.purchases) purchases.set(k, v);
       for (const [k, v] of snapshot.purchaseEvents) purchaseEvents.set(k, v);
       for (const id of snapshot.seenEvents) seenEvents.add(id);
       for (const [k, v] of snapshot.cardEvents ?? []) cardEvents.set(k, v);
+      for (const [k, v] of snapshot.shopperMessages ?? []) shopperMessages.set(k, v);
     },
   };
   return store;

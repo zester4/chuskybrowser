@@ -17,6 +17,7 @@
  */
 import * as defaultSdk from '@agent-cards/commerce-sdk';
 import { AgentCardError } from './api.js';
+import { DEFAULT_MAX_AMOUNT_CENTS } from './checkout.js';
 
 const MAX_TOOLS = 5000;
 const MERCHANT_KIND = /^[a-z_]{1,32}$/;
@@ -64,13 +65,16 @@ export function buyInputFrom(body, sdk) {
  *   config: { clientId: string, clientSecret: string, baseUrl: string },
  *   fetchImpl?: typeof fetch,
  *   api: object,                         // the REST client (for the merchant check)
+ *   maxAmountCents?: number | null,      // per-purchase cap in US cents; null removes it
  *   log?: (level: string, msg: string, fields?: object) => void,
  * }} deps
  */
-export function createCommerce({ sdk: injected, ensureConfigured, config, fetchImpl, api, log = () => {} }) {
+export function createCommerce({ sdk: injected, ensureConfigured, config, fetchImpl, api, maxAmountCents = DEFAULT_MAX_AMOUNT_CENTS, log = () => {} }) {
   const sdk = injected ?? defaultSdk;
   let client = null;
   const tools = new Map(); // key: userId + threadId, one buy tool per shopper and chat
+  /** key -> the cart total (US cents) the shopper last saw in that chat. A confirm buys this cart. */
+  const lastCartCents = new Map();
 
   function companyClient() {
     ensureConfigured();
@@ -86,7 +90,7 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
   }
 
   function toolFor(userId, threadId) {
-    const key = `${userId}\u0000${threadId ?? ''}`;
+    const key = chatKey(userId, threadId);
     if (tools.has(key)) return tools.get(key);
     const tool = sdk.buyTool({
       agentcard: companyClient(),
@@ -96,6 +100,37 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
     if (tools.size >= MAX_TOOLS) tools.delete(tools.keys().next().value);
     tools.set(key, tool);
     return tool;
+  }
+
+  function chatKey(userId, threadId) {
+    return `${userId}\u0000${threadId ?? ''}`;
+  }
+
+  /** The answer for a confirm refused before AgentCard saw it. Same shape as a buy answer. */
+  function refusedOverCap(totalCents) {
+    const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
+    const reply = `This order is ${usd(totalCents)}, which is over the ${usd(maxAmountCents)} limit for one purchase, so it was not bought. Ask the shopper to pick a smaller order.`;
+    return {
+      status: 'declined',
+      reply,
+      messages: [reply],
+      cart: null,
+      carts: [],
+      products: [],
+      stores: [],
+      links: [],
+      link_sent: false,
+      approval_expires_at: null,
+      shopper_need_not_reply: false,
+      total_changed: false,
+      yes_carried: null,
+      order_id: null,
+      decline_code: 'over_limit',
+      error_code: null,
+      next_action: null,
+      conversation_id: null,
+      model: { status: 'declined', reply, decline_code: 'over_limit' },
+    };
   }
 
   return {
@@ -112,6 +147,18 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
       const input = buyInputFrom(body, sdk);
       const threadId = typeof body.threadId === 'string' && body.threadId.trim() ? body.threadId.trim() : undefined;
       if (threadId && threadId.length > 128) throw codeError('threadId must be 128 characters or fewer');
+      const key = chatKey(userId, threadId);
+
+      // The shopper's yes buys the cart they last saw. Refuse it here, before AgentCard, when that
+      // cart is over the per-purchase cap. Nothing is sent, so no approval link is opened either.
+      if (input.confirm && maxAmountCents !== null && lastCartCents.has(key)) {
+        const total = lastCartCents.get(key);
+        if (total > maxAmountCents) {
+          log('warn', 'agentcard: buy confirm refused over cap', { userId, totalCents: total });
+          return refusedOverCap(total);
+        }
+      }
+
       let result;
       try {
         result = await toolFor(userId, threadId).answer(input);
@@ -123,6 +170,10 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
         }
         throw err;
       }
+      const cart = result.cart ?? result.carts?.at?.(-1) ?? null;
+      if (cart && typeof cart.totalCents === 'number') lastCartCents.set(key, cart.totalCents);
+      else if (result.status === 'order_placed' || result.status === 'declined') lastCartCents.delete(key);
+
       log('info', 'agentcard: buy call', { userId, status: result.status, links: result.links?.length ?? 0 });
       return {
         status: result.status,
@@ -131,10 +182,18 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
         cart: result.cart,
         carts: result.carts,
         products: result.products,
+        stores: result.stores,
         links: result.links,
         link_sent: result.link_sent,
         approval_expires_at: result.approval_expires_at,
         shopper_need_not_reply: result.shopper_need_not_reply,
+        total_changed: result.yes_carried?.total_changed ?? false,
+        yes_carried: result.yes_carried ?? null,
+        order_id: result.order_id ?? null,
+        decline_code: result.decline_code ?? null,
+        error_code: result.error_code ?? null,
+        next_action: result.next_action ?? null,
+        conversation_id: result.conversation_id ?? null,
         model: sdk.forModel(result),
       };
     },

@@ -13,9 +13,14 @@
  *  - vault.session_linked   -> the session's user_id is stored against our user
  *  - vault.card_stored      -> recorded for the audit trail
  *  - checkout_authorization.* -> purchase status and settlement
- * Other families are accepted and ignored.
+ *  - purchase.message, order.confirmed, order.updated -> kept as shopper messages for the user
+ * Every other event is accepted (200) and logged; nothing else changes state.
  */
+import { readShopperMessage } from '@agent-cards/commerce-sdk';
 import { verifyWebhookSignature } from './webhook.js';
+
+/** Event types that carry a message for a shopper, read by the SDK into one message each. */
+const SHOPPER_EVENTS = new Set(['purchase.message', 'order.confirmed', 'order.updated']);
 
 export const SIGNATURE_HEADER = 'agentcard-signature';
 
@@ -41,6 +46,31 @@ export function createWebhookHandler({ secret, store, vault, checkout, log = () 
       vault.onCardStored(data);
     } else if (event.type.startsWith('checkout_authorization.')) {
       checkout.applyWebhookEvent(event);
+    } else if (SHOPPER_EVENTS.has(event.type)) {
+      let message = null;
+      try {
+        message = readShopperMessage(event);
+      } catch (err) {
+        // A malformed message will not parse on a retry either, so log it and acknowledge it.
+        log('error', 'agentcard: shopper message unreadable', { type: event.type, id: event.id, reason: err.message });
+      }
+      if (message?.externalUserId) {
+        store.addShopperMessage(message.externalUserId, {
+          eventId: message.eventId,
+          type: message.type,
+          kind: message.kind,
+          text: message.text ?? null,
+          facts: message.facts ?? {},
+          order: message.order ?? null,
+          advances: Boolean(message.advances),
+          threadId: message.threadId ?? null,
+          conversationId: message.conversationId ?? null,
+        });
+      } else if (message) {
+        log('info', 'agentcard: shopper message without an external user id', { type: event.type, id: event.id });
+      }
+    } else {
+      log('info', 'agentcard: event accepted', { type: event.type, id: event.id });
     }
     if (onEvent) onEvent(event);
   }

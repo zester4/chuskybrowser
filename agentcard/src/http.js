@@ -63,7 +63,7 @@ export function sendAgentCardError(res, err, log = () => {}) {
  *   log?: (level: string, msg: string, fields?: object) => void,
  * }} deps
  */
-export function createHttpHandlers({ vault, checkout, account, webhooks, log = () => {}, commerce = null, placeholders = null }) {
+export function createHttpHandlers({ vault, checkout, account, webhooks, log = () => {}, commerce = null, placeholders = null, messages = null }) {
   /** Wrap a handler so that user checks and errors are handled in one place. */
   function userRoute(fn) {
     return async (req, res) => {
@@ -176,6 +176,11 @@ export function createHttpHandlers({ vault, checkout, account, webhooks, log = (
     buyDefinition: (req, res) => {
       res.json(commerce.definition());
     },
+
+    /** GET /agentcard/commerce/messages?userId=  shopper messages from webhooks, oldest first */
+    shopperMessages: userRoute(async (req, res, userId) => {
+      res.json({ messages: messages ? messages.list(userId) : [] });
+    }),
 
     /** GET /agentcard/cards/placeholder?userId=&cardId=  the test card the agent types for a stored card */
     placeholder: userRoute(async (req, res, userId) => {

@@ -49,8 +49,22 @@ const CURRENCY = /^[a-z]{3}$/;
 const PSP = /^[a-z][a-z_]{1,31}$/;
 const MERCHANT_MAX = 120;
 
-/** Product rule, set in code. Null means no cap. Decide before going live. */
-export const DEFAULT_MAX_AMOUNT_CENTS = null;
+/**
+ * Product rule, set in code: the most one purchase may cost, in US cents ($100, approved by the owner).
+ * This is a per-purchase limit. AgentCard presets are cumulative (per day, week, month, lifetime), so they
+ * are not used for this. Set to null only to remove the cap.
+ */
+export const DEFAULT_MAX_AMOUNT_CENTS = 10_000;
+
+/**
+ * True when the amount is over the cap. The cap is in US cents, so a purchase in any other currency is
+ * refused while a cap is set: we cannot compare it without a rate.
+ */
+export function overCap(maxAmountCents, amount, currency) {
+  if (maxAmountCents === null) return false;
+  if (currency !== 'usd') return true;
+  return amount > maxAmountCents;
+}
 
 function httpsOrigin(value) {
   if (value === undefined || value === null || value === '') return undefined;
@@ -150,8 +164,8 @@ export function createCheckout({ api, store, vault, maxAmountCents = DEFAULT_MAX
       if (!req || typeof req.url !== 'string' || !/^https:\/\//.test(req.url) || typeof req.method !== 'string') {
         throw invalid('request.url (https) and request.method are required');
       }
-      if (maxAmountCents !== null && input.amount > maxAmountCents) {
-        throw codeError('Purchase is above the configured limit', 'over_limit');
+      if (overCap(maxAmountCents, input.amount, input.currency)) {
+        throw codeError('Purchase is above the $100 per-purchase limit, or is not in USD', 'over_limit');
       }
 
       // A prepared checkout binds this request to its approval (SDK: preparation_id, checkout_key,
@@ -335,8 +349,8 @@ export function createCheckout({ api, store, vault, maxAmountCents = DEFAULT_MAX
       if (input.checkoutKey !== undefined && (typeof input.checkoutKey !== 'string' || input.checkoutKey.length < 16 || input.checkoutKey.length > 128)) {
         throw invalid('checkoutKey must be a string of 16 to 128 characters');
       }
-      if (maxAmountCents !== null && input.amount > maxAmountCents) {
-        throw codeError('Purchase is above the configured limit', 'over_limit');
+      if (overCap(maxAmountCents, input.amount, input.currency)) {
+        throw codeError('Purchase is above the $100 per-purchase limit, or is not in USD', 'over_limit');
       }
 
       const { enrolled, cards } = await vault.listCards(userId);

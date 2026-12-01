@@ -1056,6 +1056,12 @@ app.post('/agentcard/presets/:label/attach', agentcard.handlers.attachPreset);
  *       by userId here, never by the model. Links are returned for the backend
  *       to deliver untouched. A card-less user gets a vault link on the first call.
  *       Calls can take up to 130 seconds.
+ *       `status` is one of: needs_input (the shopper is asked something or shown a cart),
+ *       needs_card (a card must be added from a link first), approval_sent (the approval
+ *       link was sent), placing (approved, order going through), order_placed, declined
+ *       (`decline_code` and `reply` say why). A confirm over the per-purchase cap ($100)
+ *       is refused before AgentCard sees it, with decline_code `over_limit`. If
+ *       `total_changed` is true, the shopper must be asked again before anything is bought.
  *     requestBody:
  *       required: true
  *       content:
@@ -1102,6 +1108,31 @@ app.post('/agentcard/presets/:label/attach', agentcard.handlers.attachPreset);
  *               $ref: '#/components/schemas/Error'
  */
 app.post('/agentcard/commerce/buy', agentcard.handlers.buy);
+
+/**
+ * @openapi
+ * /agentcard/commerce/messages:
+ *   get:
+ *     tags: [Sessions]
+ *     summary: Shopper messages for a user (purchase.message, order.confirmed, order.updated)
+ *     description: >-
+ *       Messages AgentCard wrote for this user's purchases, oldest first, newest 200 kept. `text` is
+ *       ready to post into the user's chat. `advances: true` means the shopper's next step is a turn
+ *       of its own (card added, store signed in, approval declined). Re-register the webhook endpoint
+ *       after an update to the subscribed event list.
+ *     parameters:
+ *       - { name: userId, in: query, required: true, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: The user's messages.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 messages: { type: array, items: { type: object } }
+ */
+app.get('/agentcard/commerce/messages', agentcard.handlers.shopperMessages);
 
 /**
  * @openapi
