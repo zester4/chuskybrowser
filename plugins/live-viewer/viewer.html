@@ -52,10 +52,18 @@
   #expand, #min { padding: 0; width: 22px; }
   #open .ic { margin-right: 4px; }
 
-  /* Minimized: only the slim bar remains. The frame is not fetched, but the handoff state still updates. */
-  #root.min { height: 36px; }
-  #root.min #stage { display: none; }
-  #root.min #bar { top: 8px; right: 8px; }
+  /* Thumbnail: a small live picture while the agent works. Tap it to open the full view. */
+  #root.thumb { cursor: pointer; background: #111; border-radius: 10px; overflow: hidden; }
+  #root.thumb #frame { object-fit: cover; }
+  #root.thumb #bar { display: none; }
+  #thumbnote {
+    display: none; position: absolute; left: 6px; bottom: 6px; z-index: 2; align-items: center; gap: 6px;
+    height: 22px; padding: 0 9px 0 7px; border-radius: 999px; background: var(--chip); color: var(--fg);
+    font-size: 11px; white-space: nowrap; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  #root.thumb #thumbnote { display: flex; }
+  #thumbnote .tdot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+  #root.handoff #thumbnote .tdot { background: var(--warn); }
 
   /* Expanded: the viewer covers the chat area it is in. */
   #root.expanded { position: fixed; inset: 0; height: 100%; z-index: 10; background: #111; }
@@ -80,6 +88,7 @@
     <button id="expand" class="btn" type="button" aria-label="Expand live view" aria-pressed="false"><span data-icon="expand"></span></button>
     <button id="min" class="btn" type="button" aria-label="Minimize live view"><span data-icon="minus"></span></button>
   </div>
+  <div id="thumbnote" aria-hidden="true"><span class="tdot"></span><span id="thumblabel">Agent working</span></div>
   <textarea id="kbd" aria-hidden="true" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0"></textarea>
 </div>
 <script>
@@ -87,6 +96,7 @@
   var root = document.getElementById('root');
   var img = document.getElementById('frame');
   var labelEl = document.getElementById('label');
+  var thumbLabel = document.getElementById('thumblabel');
   var openLink = document.getElementById('open');
   var doneBtn = document.getElementById('done');
   var expandBtn = document.getElementById('expand');
@@ -106,7 +116,7 @@
 
   var canControl = false;
   var controlActive = false;
-  var minimized = false;
+  var thumb = true;             // small live picture while the agent works; tap to open
   var expandedMode = false;
   var status = 'live';          // live | offline | closed | expired
   var resumedNote = '';
@@ -127,18 +137,19 @@
     root.classList.toggle('handoff', controlActive);
     root.classList.toggle('off', status !== 'live');
     root.classList.toggle('control', canControl && controlActive);
-    root.classList.toggle('min', minimized);
-    root.classList.toggle('expanded', expandedMode && !minimized);
+    root.classList.toggle('thumb', thumb && !controlActive);
+    root.classList.toggle('expanded', expandedMode && !thumb);
     doneBtn.hidden = !(canControl && controlActive);
     openLink.hidden = !controlActive;
     expandBtn.setAttribute('aria-pressed', String(expandedMode));
     expandBtn.setAttribute('aria-label', expandedMode ? 'Exit full view' : 'Expand live view');
     setIcon(expandBtn.querySelector('[data-icon]'), expandedMode ? SVG_COLLAPSE : SVG_EXPAND);
-    setIcon(minBtn.querySelector('[data-icon]'), minimized ? SVG_SQUARE : SVG_MINUS);
-    minBtn.setAttribute('aria-label', minimized ? 'Restore live view' : 'Minimize live view');
-    // The host sizes this frame, so ask it to collapse to the bar when minimized (or restore).
+    setIcon(minBtn.querySelector('[data-icon]'), SVG_MINUS);
+    minBtn.setAttribute('aria-label', 'Minimize live view');
+    // The host sizes this frame. thumb: true asks for the small picture size, expanded: true for full screen.
+    var thumbShown = thumb && !controlActive;
     try {
-      window.parent.postMessage({ source: 'chusky-live-viewer', type: 'resize', minimized: minimized, expanded: expandedMode && !minimized }, '*');
+      window.parent.postMessage({ source: 'chusky-live-viewer', type: 'resize', thumb: thumbShown, minimized: false, expanded: expandedMode && !thumbShown }, '*');
     } catch (err) { /* not embedded */ }
 
     var text = '';
@@ -148,6 +159,7 @@
     else if (controlActive) text = 'Your turn';
     else if (resumedNote) text = resumedNote;
     labelEl.textContent = text;
+    thumbLabel.textContent = status === 'live' && !controlActive ? 'Agent working' : (text || 'Live view');
   }
 
   function showResumed() {
@@ -269,18 +281,26 @@
     });
   });
 
-  // From the minimized bar, expand restores the view and opens it full size in one click.
+  // From the thumbnail, expand restores the view and opens it full size in one click.
   expandBtn.addEventListener('click', function () {
-    if (minimized) { minimized = false; expandedMode = true; }
+    if (thumb) { thumb = false; expandedMode = true; }
     else expandedMode = !expandedMode;
     render();
   });
 
   minBtn.addEventListener('click', function () {
-    minimized = !minimized;
-    if (minimized) expandedMode = false;
+    thumb = true;
+    expandedMode = false;
     render();
   });
+
+  // Tapping the thumbnail opens the full view again.
+  root.addEventListener('click', function (e) {
+    if (!thumb || controlActive) return;
+    e.stopPropagation();
+    thumb = false;
+    render();
+  }, true);
 
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && expandedMode) { expandedMode = false; render(); }
@@ -295,9 +315,9 @@
       var wasActive = controlActive;
       canControl = !!data.canControl;
       controlActive = !!data.handoff;
-      // A person is needed, so show the frame even if it was minimized.
-      if (!wasActive && controlActive && minimized) minimized = false;
-      if (wasActive && !controlActive) showResumed();
+      // A person is needed, so show the full view. When they hand back, the agent works and the thumbnail returns.
+      if (!wasActive && controlActive) thumb = false;
+      if (wasActive && !controlActive) { thumb = true; expandedMode = false; showResumed(); }
       render();
     } catch (err) {
       status = 'offline';
@@ -348,9 +368,9 @@
 
   async function frameLoop() {
     while (!stopped) {
-      if (!minimized && status !== 'closed') await refreshFrame();
+      if (status !== 'closed') await refreshFrame();
       else await sleep(300);
-      await sleep(status === 'closed' ? 3000 : controlActive ? 30 : 150);
+      await sleep(status === 'closed' ? 3000 : controlActive ? 30 : thumb ? 1000 : 150);
     }
   }
 

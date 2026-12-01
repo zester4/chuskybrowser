@@ -9,7 +9,7 @@
  * host applies the resize message the viewer sends. Checks:
  *   - the bar shows Done while the person holds the tab
  *   - a click on the picture and typing reach the page, and the picture refreshes
- *   - Minimize shrinks the host frame to the bar, Expand from the bar opens full size in one click,
+ *   - Minimize shrinks the host frame to a thumbnail, a tap on it opens the full view, Expand opens full size,
  *     and Escape leaves full size
  *   - Done hands the tab back to the agent
  *
@@ -30,7 +30,7 @@ const BASE = (process.env.CHUSKY_BASE_URL || 'http://localhost:9377').trim().rep
 const ACCESS_KEY = (process.env.CHUSKY_ACCESS_KEY || process.env.CHUSKY_API_KEY || '').trim();
 const userId = `viewer-ui-${randomUUID()}`;
 const sessionKey = `viewer-ui-${randomUUID()}`;
-const MINIMIZED_HEIGHT = 36;
+const THUMB_HEIGHT = 180;
 const NORMAL_HEIGHT = 480;
 
 let failures = 0;
@@ -97,9 +97,9 @@ const HOST_PAGE = `<!doctype html><meta charset="utf-8"><title>Host</title>
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.source !== 'chusky-live-viewer' || d.type !== 'resize') return;
-    navigator.sendBeacon('/resize?minimized=' + (d.minimized ? 1 : 0) + '&expanded=' + (d.expanded ? 1 : 0));
+    navigator.sendBeacon('/resize?thumb=' + (d.thumb ? 1 : 0) + '&expanded=' + (d.expanded ? 1 : 0));
     document.getElementById('viewer').style.height =
-      d.minimized ? '${MINIMIZED_HEIGHT}px' : d.expanded ? '100vh' : '${NORMAL_HEIGHT}px';
+      d.thumb ? '${THUMB_HEIGHT}px' : d.expanded ? '100vh' : '${NORMAL_HEIGHT}px';
   });
 </script></body>`;
 
@@ -128,7 +128,7 @@ async function main() {
     } else if (url.pathname === '/typed') {
       received.set(url.searchParams.get('text'), Date.now());
     } else if (url.pathname === '/resize') {
-      resizes.push({ minimized: url.searchParams.get('minimized') === '1', expanded: url.searchParams.get('expanded') === '1' });
+      resizes.push({ thumb: url.searchParams.get('thumb') === '1', expanded: url.searchParams.get('expanded') === '1' });
     }
     const html = url.pathname === '/page' ? TEST_PAGE : url.pathname === '/host' ? HOST_PAGE : null;
     if (html) {
@@ -202,34 +202,37 @@ async function main() {
     const refreshed = await waitFor(async () => (await picture.getAttribute('src')) !== beforeSrc, 5000, 50);
     check('the picture refreshes after typing', Boolean(refreshed));
 
-    // 3. Minimize shrinks the host frame to the bar; Expand from the bar opens full size; Escape leaves it.
+    // 3. The thumbnail: while the agent works the viewer is a small live picture. A tap opens the full view,
+    // Minimize shrinks it again, Expand opens full size, and Escape leaves full size.
     let mark = await messageCount();
     await viewer.locator('#min').click();
-    const minimized = await waitForMessage(mark, (m) => m.minimized);
-    check('Minimize tells the host to shrink the frame', Boolean(minimized));
-    check('the frame is the bar height when minimized', (await frameHeight()) === MINIMIZED_HEIGHT, `${await frameHeight()} px`);
-    check('Expand is still reachable while minimized', await viewer.locator('#expand').isVisible());
+    const thumbed = await waitForMessage(mark, (m) => m.thumb);
+    check('Minimize tells the host to show the thumbnail', Boolean(thumbed));
+    check('the frame is the thumbnail height', (await frameHeight()) === THUMB_HEIGHT, `${await frameHeight()} px`);
+    check('the toolbar is hidden in the thumbnail', !(await viewer.locator('#bar').isVisible()));
+
+    mark = await messageCount();
+    await viewer.locator('#root').click({ position: { x: 20, y: 20 } });
+    const reopened = await waitForMessage(mark, (m) => !m.thumb);
+    check('a tap on the thumbnail opens the full view', Boolean(reopened));
+    check('the frame returns to the normal height', (await frameHeight()) === NORMAL_HEIGHT, `${await frameHeight()} px`);
 
     mark = await messageCount();
     await viewer.locator('#expand').click();
-    const expanded = await waitForMessage(mark, (m) => m.expanded && !m.minimized);
-    check('Expand from the bar opens full size in one click', Boolean(expanded));
+    const expanded = await waitForMessage(mark, (m) => m.expanded && !m.thumb);
+    check('Expand opens full size in one click', Boolean(expanded));
     check('the frame is taller than the normal height when expanded', (await frameHeight()) > NORMAL_HEIGHT, `${await frameHeight()} px`);
 
     mark = await messageCount();
     await page.keyboard.press('Escape');
-    const exited = await waitForMessage(mark, (m) => !m.expanded && !m.minimized);
+    const exited = await waitForMessage(mark, (m) => !m.expanded && !m.thumb);
     check('Escape leaves full size', Boolean(exited));
     check('the frame returns to the normal height', (await frameHeight()) === NORMAL_HEIGHT, `${await frameHeight()} px`);
 
     mark = await messageCount();
     await viewer.locator('#min').click();
-    await waitForMessage(mark, (m) => m.minimized);
-    mark = await messageCount();
-    await viewer.locator('#min').click();
-    const restored = await waitForMessage(mark, (m) => !m.minimized);
-    check('Minimize again restores the view', Boolean(restored));
-    check('the frame returns to the normal height after restoring', (await frameHeight()) === NORMAL_HEIGHT, `${await frameHeight()} px`);
+    const shrunk = await waitForMessage(mark, (m) => m.thumb);
+    check('Minimize again returns to the thumbnail', Boolean(shrunk));
 
     // 4. Done hands the tab back: the agent can act on it again.
     await viewer.locator('#done').click();
