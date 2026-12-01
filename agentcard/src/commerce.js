@@ -237,6 +237,35 @@ export function createCommerce({ sdk: injected, ensureConfigured, config, fetchI
       };
     },
 
+    /**
+     * Take the next step after a shopper finished one outside the chat: they saved a card, signed in to a
+     * store, or declined an approval (message.advances). Agentcard answers with the card link, the cart,
+     * or the approval link. Resolves null when there is no step to take (already taken, not for this
+     * shopper, or the link closed). `answered` is false when Agentcard left the words to a model; the
+     * message then stays as its own text, and nothing else is sent.
+     */
+    async nextStep(message) {
+      const tool = toolFor(message.externalUserId, message.threadId ?? undefined);
+      const turn = tool.nextStep(message, { replyAsWritten: true, direct: true });
+      if (!turn) return null;
+      let answered = false;
+      try {
+        answered = await turn.handled();
+      } catch (err) {
+        turn.release();
+        turn.end();
+        throw err;
+      }
+      const texts = turn.items.filter((item) => item.kind === 'text').map((item) => item.text);
+      const text = turn.replyAsWritten ?? texts.join('\n\n');
+      const links = turn.links;
+      if (!answered) turn.release();
+      turn.end();
+      const last = turn.results.at(-1) ?? null;
+      log('info', 'agentcard: next step taken', { userId: message.externalUserId, kind: message.kind, answered, status: last?.status ?? null });
+      return { answered, text, links, status: last?.status ?? null, decline_code: last?.decline_code ?? null };
+    },
+
     /** Test-only view of how many buy tools are held. */
     _toolCount: () => tools.size,
   };

@@ -35,8 +35,36 @@ export const SIGNATURE_HEADER = 'agentcard-signature';
  *   now?: () => number,
  * }} deps
  */
-export function createWebhookHandler({ secret, store, vault, checkout, log = () => {}, onEvent, now }) {
+export function createWebhookHandler({ secret, store, vault, checkout, nextStep = null, log = () => {}, onEvent, now }) {
   if (!secret) throw new Error('webhook secret is required');
+
+  /** Next-step runs still in flight. Each one is independent: a failure is logged, never retried here. */
+  const running = new Set();
+
+  /** Take the step after a shopper's card, sign-in or declined approval, and keep what Agentcard answered. */
+  function takeNextStep(message) {
+    if (!nextStep || !message.advances || !message.externalUserId) return;
+    const job = (async () => {
+      const result = await nextStep(message);
+      if (!result) return;
+      store.addShopperMessage(message.externalUserId, {
+        eventId: `${message.eventId}:next_step`,
+        type: 'purchase.message',
+        kind: result.answered ? 'next_step_reply' : 'next_step_for_model',
+        text: result.text || null,
+        links: result.links ?? [],
+        facts: {},
+        order: null,
+        advances: false,
+        status: result.status,
+        threadId: message.threadId ?? null,
+        conversationId: message.conversationId ?? null,
+      });
+    })().catch((err) => {
+      log('error', 'agentcard: next step failed', { kind: message.kind, id: message.eventId, reason: err.message });
+    }).finally(() => running.delete(job));
+    running.add(job);
+  }
 
   async function dispatch(event) {
     const data = event.data ?? {};
@@ -66,6 +94,7 @@ export function createWebhookHandler({ secret, store, vault, checkout, log = () 
           threadId: message.threadId ?? null,
           conversationId: message.conversationId ?? null,
         });
+        takeNextStep(message);
       } else if (message) {
         log('info', 'agentcard: shopper message without an external user id', { type: event.type, id: event.id });
       }
@@ -79,7 +108,7 @@ export function createWebhookHandler({ secret, store, vault, checkout, log = () 
    * @param {{ headers: Record<string, string | string[] | undefined>, rawBody: string | Buffer }} request
    * @returns {Promise<{ status: number, body: object }>}
    */
-  return async function handle({ headers, rawBody }) {
+  const handle = async function handle({ headers, rawBody }) {
     const header = headers?.[SIGNATURE_HEADER];
     const ok = verifyWebhookSignature({
       header: Array.isArray(header) ? header[0] : header,
@@ -116,4 +145,7 @@ export function createWebhookHandler({ secret, store, vault, checkout, log = () 
       return { status: 500, body: { error: 'handler_failed' } };
     }
   };
+  /** Wait for the next-step runs still in flight (tests and shutdown). */
+  handle.drain = async () => { while (running.size) await Promise.allSettled([...running]); };
+  return handle;
 }

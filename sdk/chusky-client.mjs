@@ -238,8 +238,18 @@ export class ChuskyClient {
   processors() { return this.#call('GET', '/agentcard/processors', { query: { userId: this.#user } }); }
   commerceTool() { return this.#call('GET', '/agentcard/commerce/tool', { query: { userId: this.#user } }); }
 
+  /**
+   * Buy in one call from the user's plain words. Pass ask, and confirm: true only when the user said yes to the cart.
+   * Read result.status (needs_input, needs_card, approval_sent, placing, order_placed, declined). If result.total_changed
+   * is true, show the new total and ask the user again before anything else. Send result.links to the user unchanged.
+   */
   buy(fields = {}) {
     return this.#call('POST', '/agentcard/commerce/buy', { body: { ...fields, userId: this.#user } });
+  }
+
+  /** Messages AgentCard wrote for this user's purchases: `text` is ready to post into the user's chat. */
+  shopperMessages() {
+    return this.#call('GET', '/agentcard/commerce/messages', { query: { userId: this.#user } });
   }
 
   createPurchase({ merchant, amount, currency, checkoutOrigin, cardId }) {

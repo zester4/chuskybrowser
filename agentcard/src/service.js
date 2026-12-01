@@ -104,6 +104,7 @@ export function createAgentCardService(options) {
         store,
         vault,
         checkout,
+        nextStep: (message) => commerce.nextStep(message),
         log,
         now: options.now,
       });

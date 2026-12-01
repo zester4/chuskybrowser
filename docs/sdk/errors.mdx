@@ -34,6 +34,14 @@ try {
 
 - **`human_in_control`**: a person has taken over the tab. The agent cannot act on it until the person releases it or the handoff times out.
 
+## Purchase decline codes
+
+These come back in `decline_code` on a `buy` result, or as the error code on a payment call.
+
+| Code | Meaning |
+|---|---|
+| `over_limit` | The cart is over the $100 per-purchase limit, or the purchase is not in USD. Nothing was bought. |
+
 ## Refs that stopped working
 
 If an action fails because an element reference no longer exists, the page probably changed. Take a new snapshot and try again.

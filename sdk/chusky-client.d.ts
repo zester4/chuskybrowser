@@ -62,6 +62,73 @@ export interface FillResult {
   handoff?: unknown;
 }
 
+export interface EnrolResult {
+  status: 'has_card' | 'link' | string;
+  url?: string;
+  cards?: unknown[];
+}
+
+/** What the agent sends to buy(). Only ask is required. */
+export interface BuyInput {
+  /** What the user said, in their own words. */
+  ask: string;
+  /** Your id for the chat, so one purchase stays in one chat (max 128 characters). */
+  threadId?: string;
+  /** true only when the user said yes to the cart or asks to check out. */
+  confirm?: boolean;
+  /** true only when the user drops the cart to start a new order. */
+  new_order?: boolean;
+  product_id?: string | null;
+  store_id?: string | null;
+}
+
+export type BuyStatus = 'needs_input' | 'needs_card' | 'approval_sent' | 'placing' | 'order_placed' | 'declined';
+
+export interface BuyResult {
+  status: BuyStatus;
+  reply: string;
+  messages: string[];
+  /** The cart on the table, or null. totalCents is the total in US cents. */
+  cart: { totalCents: number; totalIsEstimate: boolean; items: unknown[] } | null;
+  carts: unknown[];
+  products: unknown[];
+  stores: unknown[];
+  /** Vault, approval, and store-login links, plus product and store pages. Send them to the user unchanged. */
+  links: Array<{ kind: 'vault' | 'approval' | 'store_login' | 'product' | 'store'; url: string | null; expiresAt: string | null }>;
+  link_sent: boolean;
+  approval_expires_at: string | null;
+  shopper_need_not_reply: boolean;
+  /** True when the price changed after the user said yes. Ask the user again before anything else. */
+  total_changed: boolean;
+  yes_carried: { said_yes_to: string; total: string; total_changed: boolean } | null;
+  order_id: string | null;
+  /** Why it was declined, such as over_limit when the cart is above the $100 per-purchase cap. */
+  decline_code: string | null;
+  error_code: string | null;
+  next_action: string | null;
+  conversation_id: string | null;
+  /** What the model may read. It holds no links. */
+  model: unknown;
+}
+
+/** A message AgentCard wrote for one of the user's purchases. */
+export interface ShopperMessage {
+  /** The AgentCard event id. Next-step answers use the event id with ':next_step' added. */
+  eventId: string;
+  type: string;
+  kind: string;
+  text: string | null;
+  facts?: Record<string, unknown>;
+  order?: unknown;
+  advances: boolean;
+  threadId: string | null;
+  conversationId: string | null;
+  /** Set on the answer to a next step: the links the user needs. */
+  links?: Array<{ kind: string; url: string | null; expiresAt: string | null }>;
+  status?: string;
+  at: string;
+}
+
 export declare class ChuskyClient {
   constructor(options?: ClientOptions);
   health(): Promise<unknown>;
@@ -99,6 +166,44 @@ export declare class ChuskyClient {
   startHandoff(tabId: string, options: { reason: string; idleMs?: number }): Promise<unknown>;
   release(tabId: string): Promise<unknown>;
   viewerLink(tabId: string, options?: { control?: boolean; ttlSeconds?: number }): Promise<string>;
+
+  // Cards
+  enrolCard(options?: { addAnother?: boolean }): Promise<EnrolResult>;
+  enrolStatus(sessionId: string): Promise<unknown>;
+  listCards(): Promise<unknown>;
+  placeholder(cardId?: string): Promise<unknown>;
+  sendEnrolLink(): Promise<unknown>;
+  disconnectVault(): Promise<unknown>;
+  eraseCardData(): Promise<unknown>;
+
+  // Stores and buying
+  merchants(options?: { kind?: string; q?: string; limit?: number; cursor?: string }): Promise<unknown>;
+  processors(): Promise<unknown>;
+  commerceTool(): Promise<unknown>;
+  buy(input: BuyInput): Promise<BuyResult>;
+  shopperMessages(): Promise<{ messages: ShopperMessage[] }>;
+
+  // Purchases (checkout on a page, or prepared)
+  createPurchase(options: { merchant: string; amount: number; currency: string; checkoutOrigin?: string; cardId?: string }): Promise<unknown>;
+  preparePurchase(options: Record<string, unknown>): Promise<unknown>;
+  listPurchases(): Promise<unknown>;
+  getPurchase(purchaseId: string): Promise<unknown>;
+  cancelPurchase(purchaseId: string): Promise<unknown>;
+  refreshPurchase(purchaseId: string): Promise<unknown>;
+  reportOutcome(purchaseId: string, outcome: { outcome: 'charged' | 'declined' | 'refunded'; amount?: number }): Promise<unknown>;
+
+  // Presets (per-user rules that AgentCard enforces; see the Payments page)
+  listPresets(): Promise<unknown>;
+  getPreset(label: string): Promise<unknown>;
+  setPreset(label: string, rules: Record<string, unknown>): Promise<unknown>;
+  deletePreset(label: string): Promise<unknown>;
+  attachPreset(label: string, cardId?: string): Promise<unknown>;
+
+  // Paying on a page
+  armPayment(tabId: string, options: { merchant: string; amount: number; currency: string; checkoutOrigin?: string; cardId?: string }): Promise<{ attachmentId: string } & Record<string, unknown>>;
+  paymentStatus(tabId: string, attachmentId: string): Promise<unknown>;
+  confirmOrder(tabId: string, attachmentId: string, options?: { orderId?: string; confirmedWithoutOrderId?: boolean }): Promise<unknown>;
+  disarmPayment(tabId: string, attachmentId: string): Promise<unknown>;
 
   // Login vault
   saveLogin(options: { site: string; password: string; username?: string; label?: string; allowedHosts?: string[] }): Promise<SavedLogin>;

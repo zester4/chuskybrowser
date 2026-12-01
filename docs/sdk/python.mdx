@@ -48,6 +48,22 @@ url = browser.viewer_link(tab_id, control=True)   # send this to that user only
 browser.release(tab_id)
 ```
 
+## Buy and shopper messages
+
+```python
+result = browser.buy(ask='Order a large flat white from Cafe Example')
+
+if result["status"] == "approval_sent":
+    send_to_user(result["links"])   # send the approval link unchanged
+elif result["total_changed"]:
+    ask_user_again(result["reply"]) # the price moved after the user said yes
+
+for message in browser.shopper_messages()["messages"]:
+    post_to_chat(message["text"])
+```
+
+`buy` and `shopper_messages` are described on the [Payments](/sdk/payments) page, with the statuses, the $100 per-purchase limit and the message kinds.
+
 ## Errors
 
 Failed calls raise `ChuskyError`. It has `status` (the HTTP status), `code` (for example `invalid_api_key` or `human_in_control`), and `body`.

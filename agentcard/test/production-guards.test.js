@@ -219,3 +219,89 @@ describe('webhook subscriptions and events', () => {
     assert.equal(list[0].eventId, 'e5', 'the oldest are dropped');
   });
 });
+
+// ---------- advancing messages: something takes the next step ----------
+
+describe('advancing shopper messages', () => {
+  function turnStub({ answered = true, text = 'Card saved. Here is your cart.', links = [], status = 'needs_input' } = {}) {
+    const log = [];
+    return {
+      log,
+      items: [{ kind: 'text', text }],
+      links,
+      results: [{ status }],
+      replyAsWritten: null,
+      handled: async () => answered,
+      release: () => log.push('release'),
+      end: () => log.push('end'),
+    };
+  }
+
+  test('a card_added message takes the next step, and the answer is kept for the user', async () => {
+    const fake = createFakeAgentCard({ webhookSecret: WEBHOOK_SECRET });
+    const service = createAgentCardService({ config: { ...CONFIG, webhookSecret: WEBHOOK_SECRET }, fetchImpl: fake.fetch, sleep: async () => {} });
+    const seen = [];
+    service.commerce.nextStep = async (message) => {
+      seen.push(message.kind);
+      return { answered: true, text: 'Card saved. Here is your cart.', links: [{ kind: 'approval', url: 'https://approve.example/x' }], status: 'needs_input' };
+    };
+    const handler = service.webhooks();
+    const now = Math.floor(Date.now() / 1000);
+    const event = { id: 'evt_card', type: 'purchase.message', created: now, livemode: false, data: { kind: 'card_added', user_id: 'usr_x', external_user_id: 'shopper-7', text: 'Card saved.', facts: {} } };
+    const d = signedDelivery(event, WEBHOOK_SECRET, now);
+    assert.equal((await handler({ headers: d.headers, rawBody: d.body })).status, 200);
+    await handler.drain();
+    assert.deepEqual(seen, ['card_added']);
+    const kept = service.store.listShopperMessages('shopper-7');
+    const reply = kept.find((m) => m.eventId === 'evt_card:next_step');
+    assert.ok(reply, 'the next-step answer is stored');
+    assert.equal(reply.kind, 'next_step_reply');
+    assert.equal(reply.text, 'Card saved. Here is your cart.');
+    assert.equal(reply.links[0].url, 'https://approve.example/x');
+  });
+
+  test('a message that is not a step does not start one', async () => {
+    const fake = createFakeAgentCard({ webhookSecret: WEBHOOK_SECRET });
+    const service = createAgentCardService({ config: { ...CONFIG, webhookSecret: WEBHOOK_SECRET }, fetchImpl: fake.fetch, sleep: async () => {} });
+    let calls = 0;
+    service.commerce.nextStep = async () => { calls += 1; return null; };
+    const handler = service.webhooks();
+    const now = Math.floor(Date.now() / 1000);
+    const event = { id: 'evt_plain', type: 'purchase.message', created: now, livemode: false, data: { kind: 'cart_ready', user_id: 'usr_x', external_user_id: 'shopper-8', text: 'Your cart is ready.', facts: {} } };
+    const d = signedDelivery(event, WEBHOOK_SECRET, now);
+    await handler({ headers: d.headers, rawBody: d.body });
+    await handler.drain();
+    assert.equal(calls, 0);
+    assert.equal(service.store.listShopperMessages('shopper-8').length, 1);
+  });
+
+  test('a failing next step is logged and does not fail the webhook', async () => {
+    const fake = createFakeAgentCard({ webhookSecret: WEBHOOK_SECRET });
+    const logs = [];
+    const service = createAgentCardService({ config: { ...CONFIG, webhookSecret: WEBHOOK_SECRET }, fetchImpl: fake.fetch, sleep: async () => {}, log: (level, msg) => logs.push(msg) });
+    service.commerce.nextStep = async () => { throw new Error('AgentCard timed out'); };
+    const handler = service.webhooks();
+    const now = Math.floor(Date.now() / 1000);
+    const event = { id: 'evt_fail', type: 'purchase.message', created: now, livemode: false, data: { kind: 'approval_declined', user_id: 'usr_x', external_user_id: 'shopper-9', text: 'You declined.', facts: {} } };
+    const d = signedDelivery(event, WEBHOOK_SECRET, now);
+    assert.equal((await handler({ headers: d.headers, rawBody: d.body })).status, 200);
+    await handler.drain();
+    assert.ok(logs.some((m) => /next step failed/.test(m)));
+  });
+
+  test('commerce.nextStep sends the step to AgentCard and returns its text and links', async () => {
+    const turn = turnStub({ links: [{ kind: 'approval', url: 'https://approve.example/y' }], status: 'approval_sent', text: 'Approve the payment.' });
+    const sdk = {
+      ...realSdk,
+      AgentcardClient: class { constructor(o) { this.options = o; } },
+      buyTool: () => ({ answer: async () => ({ status: 'needs_input' }), nextStep: () => turn }),
+      forModel: (r) => r,
+    };
+    const c = createCommerce({ sdk, ensureConfigured: () => {}, config: CONFIG, api: {}, maxAmountCents: 10_000 });
+    const out = await c.nextStep({ externalUserId: 'user-n', threadId: 'chat-n', eventId: 'evt_n', kind: 'approval_declined' });
+    assert.equal(out.answered, true);
+    assert.equal(out.text, 'Approve the payment.');
+    assert.equal(out.links[0].url, 'https://approve.example/y');
+    assert.deepEqual(turn.log, ['end']);
+  });
+});

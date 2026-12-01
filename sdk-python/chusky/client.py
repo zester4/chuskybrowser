@@ -283,8 +283,17 @@ class ChuskyClient:
         return self._call("GET", "/agentcard/commerce/tool")
 
     def buy(self, **fields):
-        """Buy in one call from plain words, e.g. buy(ask='Order a large flat white from Cafe Example')."""
+        """Buy in one call from plain words, e.g. buy(ask='Order a large flat white from Cafe Example').
+
+        Read result["status"]: needs_input, needs_card, approval_sent, placing, order_placed or declined.
+        If result["total_changed"] is true, show the new total and ask the user again before anything else.
+        Send result["links"] to the user unchanged. Pass confirm=True only when the user said yes to the cart.
+        """
         return self._call("POST", "/agentcard/commerce/buy", body=fields)
+
+    def shopper_messages(self):
+        """Messages AgentCard wrote for this user's purchases. Each "text" is ready to post into the user's chat."""
+        return self._call("GET", "/agentcard/commerce/messages")
 
     def create_purchase(self, merchant, amount, currency, checkout_origin=None, card_id=None):
         return self._call("POST", "/agentcard/purchases", body={

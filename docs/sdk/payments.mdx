@@ -82,8 +82,69 @@ await browser.disarmPayment(tabId, armed.attachmentId);
 
 Use this if the user decides not to buy, or the task is cancelled.
 
+## Buy in one call
+
+Use `buy` when the user asks for something in plain words. AgentCard finds the store and the products, shows the cart, and asks the user to approve on their device. Your agent does not choose the store or the price.
+
+```js
+const result = await browser.buy({ ask: 'Order a large flat white from Cafe Example' });
+// result.status, result.reply and result.links say what to do next
+```
+
+```python
+result = browser.buy(ask='Order a large flat white from Cafe Example')
+```
+
+```bash
+curl -s -X POST "$BASE/agentcard/commerce/buy" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" \
+  -H "Content-Type: application/json" -d '{"userId":"customer-42","ask":"Order a large flat white from Cafe Example"}'
+```
+
+Pass the user's words in `ask`. Pass `threadId` (your id for the chat, up to 128 characters) so one purchase stays in one chat. Pass `product_id` or `store_id` only when the user picked one from the last result. Pass `confirm: true` only when the user said yes to the cart. Pass `new_order: true` only when the user drops the cart to start again. Do not pass both `product_id` and `store_id`.
+
+### What `status` means
+
+| `status` | What to do |
+|---|---|
+| `needs_input` | AgentCard is asking the user something, or showing the cart. Show `reply` and wait for the user. |
+| `needs_card` | The user has no card yet. Send the vault link in `links` unchanged. |
+| `approval_sent` | The approval link is in `links`. Send it unchanged. The user approves on their device, and `approval_expires_at` says when it stops working. |
+| `placing` | The user approved and the order is going through. Tell the user to wait. |
+| `order_placed` | The order went through. `order_id` is set when the store gave one. |
+| `declined` | Nothing was bought. `reply` says why. `decline_code` gives the reason, such as `over_limit`. |
+
+### Totals and the price limit
+
+- **$100 per purchase.** A cart over $100 is refused before AgentCard sees a `confirm`, with `decline_code: over_limit`. Nothing is bought and no approval link is sent. Ask the user to pick a smaller order.
+- **Price changes.** If `total_changed` is `true`, the price changed after the user said yes. Show the new total and ask again before anything else. The user's earlier yes does not cover it.
+- **Approval.** Each approval covers one store and one exact total. Your agent cannot approve for the user, and it must not send `confirm` on the user's behalf.
+
+### Links
+
+`links` lists each link with a `kind`: `vault` (the user adds a card), `approval` (the user approves the purchase), `store_login` (the user signs in to the store), `product` or `store` (a page to show). Send each link to the user exactly as returned. Do not open them yourself, and do not change or shorten them.
+
+### Shopper messages
+
+AgentCard writes a message for each step of a purchase: the cart is ready, the approval expired, the order was placed or failed. Read them with `shopperMessages()`, and post each message's `text` into the user's chat.
+
+```js
+const { messages } = await browser.shopperMessages();
+```
+
+```python
+messages = browser.shopper_messages()["messages"]
+```
+
+Each message has `kind`, `text`, `threadId`, `order` and `facts`. The kinds are `cart_ready`, `cart_needs_input`, `cart_failed`, `approval_expiring`, `approval_expired`, `approval_declined`, `payment_declined`, `bank_challenge`, `order_placed`, `order_failed`, `order_not_placed_yet`, `order_unconfirmed`, `order_confirmed`, `order_updated`, `card_added`, `store_connected`, `store_connect_failed`, `store_connect_expired`, `card_link_unfinished`, `card_link_expired`, `cart_idle`, `better_price` and `more_found`.
+
+Three kinds mean the user finished a step outside the chat: `card_added`, `store_connected` and `approval_declined`. AgentCard takes the next step for those by itself. Its answer is stored as a message with the kind `next_step_reply`, and any links it needs are in `links`. Post that reply and its links. A message with `kind: next_step_for_model` has no answer from AgentCard; post its `text` as it is.
+
+Messages are kept per user, newest 200.
+
 ## Rules for your agent
 
 - Never ask the user for a card number, and never type one into a page.
 - Send the approval link to the user exactly as returned. Do not open it yourself.
 - Use the amount the user agreed to. Do not raise it.
+- If a purchase result has `total_changed: true`, ask the user again before anything else.
+- Never send `confirm: true` for a user who has not said yes to the cart.
