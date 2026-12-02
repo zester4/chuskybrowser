@@ -1,12 +1,17 @@
 name: Publish SDKs
 
-# Automatic release. When a push to main changes the SDK code or its version, the
-# workflow checks the version in sdk/package.json and sdk-python/pyproject.toml.
-# A version that is not yet on npm or PyPI is published. A version that already
-# exists is skipped, so re-pushing is safe. To release, bump the version and push.
+# Automatic release. When a push to main changes an SDK or the MCP package, the
+# workflow checks each version against its registry. A version that is not yet
+# published is published. A version that already exists is skipped, so re-pushing
+# is safe. To release, bump the version in the package file and push.
 #
-# Needs repository secrets: NPM_TOKEN (npm automation token), PYPI_TOKEN (PyPI API token).
-# Without a secret, that registry is skipped and the checks still run.
+#   sdk/package.json       -> npm  chuskybrowser-sdk
+#   sdk-python/pyproject.toml -> PyPI chuskybrowser
+#   mcp/package.json       -> npm  chuskybrowser-mcp
+#
+# Tokens: NPM_TOKEN (npm automation token) and PYPI_TOKEN (PyPI API token). They are
+# read from repository secrets first, then repository variables. If a publish is
+# needed and its token is missing, the run FAILS (it does not skip silently).
 #
 # workflow_dispatch publishes whatever versions are not yet on the registries.
 
@@ -16,11 +21,13 @@ on:
     paths:
       - 'sdk/**'
       - 'sdk-python/**'
+      - 'mcp/**'
       - '.github/workflows/publish-sdks.yml'
   pull_request:
     paths:
       - 'sdk/**'
       - 'sdk-python/**'
+      - 'mcp/**'
       - '.github/workflows/publish-sdks.yml'
   workflow_dispatch:
 
@@ -59,14 +66,26 @@ jobs:
           python -m build
           python -m twine check dist/*
 
+  check-mcp:
+    name: Test MCP package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install and run the MCP smoke tests
+        run: npm run test:mcp
+
   plan:
     name: Decide what to publish
     if: github.event_name != 'pull_request'
-    needs: [check-js, check-py]
+    needs: [check-js, check-py, check-mcp]
     runs-on: ubuntu-latest
     outputs:
       js_publish: ${{ steps.plan.outputs.js_publish }}
       py_publish: ${{ steps.plan.outputs.py_publish }}
+      mcp_publish: ${{ steps.plan.outputs.mcp_publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -78,39 +97,48 @@ jobs:
       - name: Compare versions with the registries
         id: plan
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN || vars.NPM_TOKEN }}
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN || vars.PYPI_TOKEN }}
         run: |
+          set -u
           JS_VERSION="$(node -p "require('./sdk/package.json').version")"
           JS_NAME="$(node -p "require('./sdk/package.json').name")"
+          MCP_VERSION="$(node -p "require('./mcp/package.json').version")"
+          MCP_NAME="$(node -p "require('./mcp/package.json').name")"
           PY_VERSION="$(python -c "import tomllib; print(tomllib.load(open('sdk-python/pyproject.toml','rb'))['project']['version'])")"
-          echo "npm: $JS_NAME@$JS_VERSION   pypi: chuskybrowser $PY_VERSION"
+          echo "npm: $JS_NAME@$JS_VERSION   npm: $MCP_NAME@$MCP_VERSION   pypi: chuskybrowser $PY_VERSION"
+
+          FAIL=0
 
           JS_PUBLISH=false
-          if [ -n "$NPM_TOKEN" ]; then
-            if npm view "$JS_NAME@$JS_VERSION" version >/dev/null 2>&1; then
-              echo "npm $JS_VERSION already published, skipping"
-            else
-              JS_PUBLISH=true
-            fi
+          if npm view "$JS_NAME@$JS_VERSION" version >/dev/null 2>&1; then
+            echo "$JS_NAME $JS_VERSION already on npm, skipping"
           else
-            echo "NPM_TOKEN is not set, skipping npm"
+            JS_PUBLISH=true
+            if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN is not set (secret or variable). Cannot publish $JS_NAME."; FAIL=1; fi
+          fi
+
+          MCP_PUBLISH=false
+          if npm view "$MCP_NAME@$MCP_VERSION" version >/dev/null 2>&1; then
+            echo "$MCP_NAME $MCP_VERSION already on npm, skipping"
+          else
+            MCP_PUBLISH=true
+            if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN is not set (secret or variable). Cannot publish $MCP_NAME."; FAIL=1; fi
           fi
 
           PY_PUBLISH=false
-          if [ -n "$PYPI_TOKEN" ]; then
-            STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/chuskybrowser/$PY_VERSION/json")"
-            if [ "$STATUS" = "200" ]; then
-              echo "PyPI $PY_VERSION already published, skipping"
-            else
-              PY_PUBLISH=true
-            fi
+          STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/chuskybrowser/$PY_VERSION/json")"
+          if [ "$STATUS" = "200" ]; then
+            echo "PyPI chuskybrowser $PY_VERSION already published, skipping"
           else
-            echo "PYPI_TOKEN is not set, skipping PyPI"
+            PY_PUBLISH=true
+            if [ -z "$PYPI_TOKEN" ]; then echo "::error::PYPI_TOKEN is not set (secret or variable). Cannot publish chuskybrowser."; FAIL=1; fi
           fi
 
           echo "js_publish=$JS_PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "mcp_publish=$MCP_PUBLISH" >> "$GITHUB_OUTPUT"
           echo "py_publish=$PY_PUBLISH" >> "$GITHUB_OUTPUT"
+          exit $FAIL
 
   publish-js:
     name: Publish chuskybrowser-sdk to npm
@@ -130,7 +158,27 @@ jobs:
         working-directory: sdk
         run: npm publish --provenance --access public
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || vars.NPM_TOKEN }}
+
+  publish-mcp:
+    name: Publish chuskybrowser-mcp to npm
+    if: needs.plan.outputs.mcp_publish == 'true'
+    needs: [plan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # provenance: npm links the package to this build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Publish
+        working-directory: mcp
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || vars.NPM_TOKEN }}
 
   publish-py:
     name: Publish chuskybrowser to PyPI
@@ -152,4 +200,4 @@ jobs:
         run: python -m twine upload dist/*
         env:
           TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN || vars.PYPI_TOKEN }}
