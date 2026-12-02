@@ -97,6 +97,10 @@ class ChuskyClient:
                 status=err.code, code=code, body=body_json,
             ) from None
 
+    def health(self):
+        """Check the server is up. Needs no user ID, and no key is sent to the health route."""
+        return self._call("GET", "/health")
+
     # ----- tabs -----
 
     def open_tab(self, url=None, session_key=None, trace=False):
@@ -202,6 +206,64 @@ class ChuskyClient:
 
     def list_traces(self):
         return self._call("GET", f"/sessions/{_enc(self.user_id)}/traces")
+
+
+    # ----- page reading and control -----
+
+    def images(self, tab_id):
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/images")
+
+    def stats(self, tab_id):
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/stats")
+
+    def evaluate(self, tab_id, expression):
+        """Run a JavaScript expression on the page and return its value."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/evaluate", body={"expression": expression})
+
+    def viewport(self, tab_id, width, height):
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/viewport", body={"width": width, "height": height})
+
+    def dismiss_overlays(self, tab_id, max_clicks=None):
+        """Close cookie banners and pop-ups. Stops after max_clicks."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/overlays/dismiss", body={"maxClicks": max_clicks})
+
+    def control(self, tab_id):
+        """Who holds the tab right now."""
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/control")
+
+    def control_link(self, tab_id, ttl_seconds=3600):
+        """A link that lets the person control the tab. Needs an active handoff. Same as viewer_link(control=True)."""
+        return self.viewer_link(tab_id, control=True, ttl_seconds=ttl_seconds)
+
+    # ----- traces, sessions, proxy and cookies -----
+
+    def get_trace(self, filename):
+        return self._call("GET", f"/sessions/{_enc(self.user_id)}/traces/{_enc(filename)}")
+
+    def delete_trace(self, filename):
+        return self._call("DELETE", f"/sessions/{_enc(self.user_id)}/traces/{_enc(filename)}")
+
+    def replay_link(self, filename, ttl_ms=None):
+        """A short-lived link to open a trace in the trace viewer. ttl_ms: 1 to 3600000, default 15 minutes."""
+        return self._call("POST", f"/sessions/{_enc(self.user_id)}/traces/{_enc(filename)}/replay", body={"ttlMs": ttl_ms})
+
+    def session_status(self):
+        """What is still open for this user: tab ids, URLs, who holds each tab, and when the session closes."""
+        return self._call("GET", f"/sessions/{_enc(self.user_id)}/status")
+
+    def set_proxy(self, country=None, state=None, city=None, zip_code=None, session_duration_minutes=None):
+        """Location for this user's proxy. Call with no arguments to clear it."""
+        return self._call("POST", f"/sessions/{_enc(self.user_id)}/proxy", body={
+            "country": country, "state": state, "city": city, "zip": zip_code,
+            "sessionDurationMinutes": session_duration_minutes,
+        })
+
+    def proxy_usage(self):
+        return self._call("GET", f"/sessions/{_enc(self.user_id)}/proxy-usage")
+
+    def import_cookies(self, cookies):
+        """cookies: a list of dicts with name, value, domain, path, expires, httpOnly, secure and sameSite."""
+        return self._call("POST", f"/sessions/{_enc(self.user_id)}/cookies", body={"cookies": cookies})
 
 
     # ----- login vault -----

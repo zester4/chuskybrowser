@@ -21,6 +21,7 @@ Set `CHUSKYBROWSER_API_KEY` in your environment, or in a `.env` file in the fold
 
 ## Use it
 
+**Python**
 ```python
 from chusky import ChuskyClient, ChuskyError
 
@@ -41,6 +42,7 @@ browser.close_tab(tab_id)
 
 ## Hand a tab to a person
 
+**Python**
 ```python
 browser.start_handoff(tab_id, reason="Sign in, then press Done")
 url = browser.viewer_link(tab_id, control=True)   # send this to that user only
@@ -50,6 +52,7 @@ browser.release(tab_id)
 
 ## Buy and shopper messages
 
+**Python**
 ```python
 result = browser.buy(ask='Order a large flat white from Cafe Example')
 
@@ -68,6 +71,7 @@ for message in browser.shopper_messages()["messages"]:
 
 Failed calls raise `ChuskyError`. It has `status` (the HTTP status), `code` (for example `invalid_api_key` or `human_in_control`), and `body`.
 
+**Python**
 ```python
 try:
     browser.state(tab_id)

@@ -7,20 +7,44 @@ A **tab** is one page your agent works in. A **session** is everything one user 
 
 ## Check the server
 
+**TypeScript / JavaScript**
 ```js
 const health = await browser.health();
+```
+
+**Python**
+```python
+health = browser.health()
+```
+
+**curl**
+```bash
+curl -s "$BASE/health"
 ```
 
 Use this to confirm the server is up before you start a task.
 
 ## Open a tab
 
+**TypeScript / JavaScript**
 ```js
 const { tabId } = await browser.openTab({
   url: 'https://example.com',
   sessionKey: 'order-1187',
   trace: false,
 });
+```
+
+**Python**
+```python
+tab = browser.open_tab(url="https://example.com", session_key="order-1187", trace=False)
+tab_id = tab["tabId"]
+```
+
+**curl**
+```bash
+TAB=$(curl -s -X POST "$BASE/tabs" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"url\":\"https://example.com\",\"sessionKey\":\"order-1187\",\"trace\":false}" | jq -r .tabId)
 ```
 
 | Field | Required | Meaning |
@@ -35,11 +59,30 @@ The call returns the `tabId` you use for every other call on that tab.
 
 ## Navigate
 
+**TypeScript / JavaScript**
 ```js
 await browser.navigate(tabId, { url: 'https://example.com/pricing' });
 
 // Or use a search macro:
 await browser.navigate(tabId, { macro: '@google_search', query: 'running shoes' });
+```
+
+**Python**
+```python
+browser.navigate(tab_id, url="https://example.com/pricing")
+
+# Or use a search macro:
+browser.navigate(tab_id, macro="@google_search", query="running shoes")
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/tabs/$TAB/navigate" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"url\":\"https://example.com/pricing\"}"
+
+# Or use a search macro:
+curl -s -X POST "$BASE/tabs/$TAB/navigate" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"macro\":\"@google_search\",\"query\":\"running shoes\"}"
 ```
 
 Navigating clears the element references. Take a new snapshot before you click or type again.
@@ -48,22 +91,55 @@ Available macros: `@google_search`, `@youtube_search`, `@amazon_search`, `@reddi
 
 ## Check a tab's state
 
+**TypeScript / JavaScript**
 ```js
 const state = await browser.state(tabId);
+```
+
+**Python**
+```python
+state = browser.state(tab_id)
+```
+
+**curl**
+```bash
+curl -s "$BASE/tabs/$TAB/state?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
 ```
 
 Returns the current page's details, including whether a person has taken control of the tab.
 
 ## Close a tab
 
+**TypeScript / JavaScript**
 ```js
 await browser.closeTab(tabId);
 ```
 
+**Python**
+```python
+browser.close_tab(tab_id)
+```
+
+**curl**
+```bash
+curl -s -X DELETE "$BASE/tabs/$TAB?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
 ## End a user's session
 
+**TypeScript / JavaScript**
 ```js
 await browser.endSession();
+```
+
+**Python**
+```python
+browser.end_session()
+```
+
+**curl**
+```bash
+curl -s -X DELETE "$BASE/sessions/$CHUSKY_USER_ID?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
 ```
 
 This closes all of the user's tabs and removes their session data. Use it when the user signs out or deletes their account. The next call for that user starts a fresh session.

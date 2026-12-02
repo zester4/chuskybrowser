@@ -19,6 +19,7 @@ The login vault stores a user's site logins, encrypted. The browser fills them i
 
 ## Save a login
 
+**TypeScript / JavaScript**
 ```js
 import { chusky } from 'chuskybrowser-sdk';
 
@@ -34,25 +35,83 @@ const saved = await browser.saveLogin({
 // saved: { id, site, hosts, label, createdAt }. The password is not returned.
 ```
 
+**Python**
+```python
+from chusky import ChuskyClient
+
+# In your own server code, after the user has entered their details on your settings page.
+browser = ChuskyClient(user_id=user_id_from_your_session)
+saved = browser.save_login(
+    site="https://shop.example.com/login",
+    username="alex@example.com",
+    password=password_from_your_form,
+    label="Example Shop",
+    allowed_hosts=["example.com"],  # optional: other hosts this login may be used on
+)
+# saved: id, site, hosts, label, createdAt. The password is not returned.
+```
+
+**curl**
+```bash
+# In your own server code. Never run this from an agent.
+curl -s -X POST "$BASE/vault/logins" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"site\":\"https://shop.example.com/login\",\"username\":\"alex@example.com\",\"password\":\"$PASSWORD\",\"label\":\"Example Shop\",\"allowedHosts\":[\"example.com\"]}"
+# The response has id, site, hosts, label and createdAt. The password is not returned.
+```
+
+
 - `site` is the sign-in page. The login is only ever filled on this site, on the same scheme and port.
 - `allowedHosts` adds other hosts, and their subdomains. `example.com` covers `accounts.example.com`, but not `evil-example.com`. Up to 10 extra hosts.
 
 ## List and remove logins
 
+**TypeScript / JavaScript**
 ```js
 const { logins } = await browser.listLogins();   // [{ id, site, hosts, label, createdAt }]
 await browser.deleteLogin(logins[0].id);
 ```
 
+**Python**
+```python
+logins = browser.list_logins()["logins"]   # [{id, site, hosts, label, createdAt}]
+browser.delete_login(logins[0]["id"])
+```
+
+**curl**
+```bash
+curl -s "$BASE/vault/logins?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+curl -s -X DELETE "$BASE/vault/logins/$LOGIN_ID?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
+
 Listing never includes a username or password.
 
 ## Let the agent sign in
 
+**TypeScript / JavaScript**
 ```js
 const tab = await browser.openTab({ url: 'https://shop.example.com/login', sessionKey: taskId });
 const result = await browser.fillLogin(tab.tabId, { loginId: logins[0].id, submit: false });
 // result.status === 'password_filled'; result.filled is ['username', 'password']
 ```
+
+**Python**
+```python
+from chusky import ChuskyClient
+
+browser = ChuskyClient(user_id=user_id)
+tab = browser.open_tab(url="https://shop.example.com/login", session_key=task_id)
+result = browser.fill_login(tab["tabId"], login_id=logins[0]["id"], submit=False)
+# result["status"] == "password_filled"; result["filled"] is ["username", "password"]
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/tabs/$TAB/vault/fill" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"loginId\":\"$LOGIN_ID\",\"submit\":false}"
+# A response with "status": "needs_code" means the site wants a code. Ask the person for it, do not retry.
+```
+
 
 `fillLogin` does the sign-in in these steps:
 1. Fills the username, if the page has one.
@@ -65,6 +124,7 @@ It refuses to run on any page outside the login's allowed hosts. It checks this 
 
 If the site asks for a verification code, `fillLogin` throws an error with the code `verification_code_needed`. The tab is already handed to the person in the live view. Ask the person for the code, and wait for them to finish. Do not retry the fill.
 
+**TypeScript / JavaScript**
 ```js
 import { ChuskyError } from 'chuskybrowser-sdk';
 
@@ -79,6 +139,30 @@ try {
   }
 }
 ```
+
+**Python**
+```python
+from chusky import ChuskyClient, ChuskyError
+
+browser = ChuskyClient(user_id=user_id)
+try:
+    browser.fill_login(tab_id, login_id=login_id)
+except ChuskyError as err:
+    if err.code == "verification_code_needed":
+        # Tell the person: "Please enter the code in the window we sent you."
+        # err.body holds the handoff details.
+        pass
+    else:
+        raise
+```
+
+**curl**
+```bash
+# The curl route does not raise an error for a code. It returns 200 with "status": "needs_code".
+curl -s -X POST "$BASE/tabs/$TAB/vault/fill" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"loginId\":\"$LOGIN_ID\"}"
+```
+
 
 Other outcomes throw a `ChuskyError` with the code set to the status, for example `no_login_fields` when the page has no sign-in form, or `left_allowed_host` when the page moved to a host the login is not allowed on.
 

@@ -5,11 +5,23 @@ description: How to create a client for a user, and which settings it reads.
 
 ## Create a client for a user
 
+**TypeScript / JavaScript**
 ```js
 import { chusky } from './chusky-client.mjs';
 
 const browser = chusky('customer-42');
 ```
+
+**Python**
+```python
+from chusky import ChuskyClient
+
+browser = ChuskyClient(user_id="customer-42")
+```
+
+**curl**
+
+There is no curl equivalent: the client only stores the user ID and key. Send `userId` with every request instead.
 
 `chusky` returns a client that is bound to one user. Every call it makes is scoped to that user ID.
 
@@ -17,6 +29,7 @@ const browser = chusky('customer-42');
 
 You can also create the client directly, which lets you pass settings explicitly:
 
+**TypeScript / JavaScript**
 ```js
 import { ChuskyClient } from './chusky-client.mjs';
 
@@ -25,6 +38,21 @@ const browser = new ChuskyClient({
   userId: 'customer-42',
 });
 ```
+
+**Python**
+```python
+import os
+from chusky import ChuskyClient
+
+browser = ChuskyClient(
+    user_id="customer-42",
+    api_key=os.environ.get("CHUSKYBROWSER_API_KEY"),
+)
+```
+
+**curl**
+
+There is no curl equivalent: the client only stores the user ID and key. Send `userId` with every request instead.
 
 ## Settings
 

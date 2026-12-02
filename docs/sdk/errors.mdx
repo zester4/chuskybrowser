@@ -5,6 +5,7 @@ description: What a failed call looks like, and what to do about each kind of er
 
 When a call fails, the SDK throws a `ChuskyError`. It carries the HTTP status, the error code when the server gives one, and the response body.
 
+**TypeScript / JavaScript**
 ```js
 import { ChuskyError } from './chusky-client.mjs';
 
@@ -17,6 +18,24 @@ try {
     throw err;
   }
 }
+```
+
+**Python**
+```python
+from chusky import ChuskyError
+
+try:
+    browser.click(tab_id, ref="e1")
+except ChuskyError as err:
+    print(err.status, err.code, err)
+```
+
+**curl**
+```bash
+curl -sS -w "\n%{http_code}\n" -X POST "$BASE/tabs/$TAB/click" \
+  -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"ref\":\"e1\"}"
 ```
 
 ## Status codes

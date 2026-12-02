@@ -7,6 +7,7 @@ Payments use the user's own card. The agent never sees the card number. Each pur
 
 ## Store a card
 
+**TypeScript / JavaScript**
 ```js
 import { chusky } from 'chuskybrowser-sdk';
 
@@ -15,11 +16,40 @@ const enrol = await browser.enrolCard();
 // Send the link in the response to the user. They enter their card there.
 ```
 
+**Python**
+```python
+from chusky import ChuskyClient
+
+browser = ChuskyClient(user_id=user_id)
+enrol = browser.enrol_card()
+# Send the link in the response to the user. They enter their card there.
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/agentcard/vault/enrol" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\"}"
+# Send the link in the response to the user. They enter their card there.
+```
+
+
 Check whether a card is stored:
 
+**TypeScript / JavaScript**
 ```js
 const cards = await browser.listCards();
 ```
+
+**Python**
+```python
+cards = browser.list_cards()
+```
+
+**curl**
+```bash
+curl -s "$BASE/agentcard/vault/cards?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
 
 ## Test that your agent can pay
 
@@ -30,6 +60,7 @@ Use the test store to check the whole flow before you use real customers:
 
 ## 1. Arm payment on the checkout page
 
+**TypeScript / JavaScript**
 ```js
 const armed = await browser.armPayment(tabId, {
   merchant: 'Shop Example',
@@ -39,6 +70,26 @@ const armed = await browser.armPayment(tabId, {
 });
 // armed.attachmentId: keep it for the next steps
 ```
+
+**Python**
+```python
+armed = browser.arm_payment(
+    tab_id,
+    merchant="Shop Example",
+    amount=2306,           # $23.06, in the smallest unit of the currency
+    currency="usd",
+    checkout_origin="https://shop.example.com",
+)
+# armed["attachmentId"]: keep it for the next steps
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/agentcard/tabs/$TAB/payment" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"merchant\":\"Shop Example\",\"amount\":2306,\"currency\":\"usd\",\"checkoutOrigin\":\"https://shop.example.com\"}"
+# The response has attachmentId: keep it for the next steps
+```
+
 
 | Field | Meaning |
 |---|---|
@@ -52,9 +103,21 @@ Once armed, the checkout's card request waits for the user's approval instead of
 
 ## 2. Send the user the approval link
 
+**TypeScript / JavaScript**
 ```js
 const status = await browser.paymentStatus(tabId, armed.attachmentId);
 ```
+
+**Python**
+```python
+status = browser.payment_status(tab_id, armed["attachmentId"])
+```
+
+**curl**
+```bash
+curl -s "$BASE/agentcard/tabs/$TAB/payment/$ATTACHMENT_ID?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
 
 When the card request is paused, the status includes an `approvalUrl`. Send it to the user unchanged. They open it on their device and approve with their passkey.
 
@@ -68,17 +131,42 @@ The `phase` field tells you where things stand:
 
 An approved payment is not a finished order. Once the checkout has finished, read the store's confirmation page, then record the order:
 
+**TypeScript / JavaScript**
 ```js
 await browser.confirmOrder(tabId, armed.attachmentId, { orderId: 'ORD-10482' });
 ```
+
+**Python**
+```python
+browser.confirm_order(tab_id, armed["attachmentId"], order_id="ORD-10482")
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/agentcard/tabs/$TAB/payment/$ATTACHMENT_ID/order" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"orderId\":\"ORD-10482\"}"
+```
+
 
 If the store shows no order number, pass `{ confirmedWithoutOrderId: true }` instead. The order counts as complete only after this call.
 
 ## 4. Cancel payment
 
+**TypeScript / JavaScript**
 ```js
 await browser.disarmPayment(tabId, armed.attachmentId);
 ```
+
+**Python**
+```python
+browser.disarm_payment(tab_id, armed["attachmentId"])
+```
+
+**curl**
+```bash
+curl -s -X DELETE "$BASE/agentcard/tabs/$TAB/payment/$ATTACHMENT_ID?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
 
 Use this if the user decides not to buy, or the task is cancelled.
 
@@ -86,11 +174,13 @@ Use this if the user decides not to buy, or the task is cancelled.
 
 Use `buy` when the user asks for something in plain words. AgentCard finds the store and the products, shows the cart, and asks the user to approve on their device. Your agent does not choose the store or the price.
 
+**TypeScript / JavaScript**
 ```js
 const result = await browser.buy({ ask: 'Order a large flat white from Cafe Example' });
 // result.status, result.reply and result.links say what to do next
 ```
 
+**Python**
 ```python
 result = browser.buy(ask='Order a large flat white from Cafe Example')
 ```
@@ -127,12 +217,19 @@ Pass the user's words in `ask`. Pass `threadId` (your id for the chat, up to 128
 
 AgentCard writes a message for each step of a purchase: the cart is ready, the approval expired, the order was placed or failed. Read them with `shopperMessages()`, and post each message's `text` into the user's chat.
 
+**TypeScript / JavaScript**
 ```js
 const { messages } = await browser.shopperMessages();
 ```
 
+**Python**
 ```python
 messages = browser.shopper_messages()["messages"]
+```
+
+**curl**
+```bash
+curl -s "$BASE/agentcard/commerce/messages?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
 ```
 
 Each message has `kind`, `text`, `threadId`, `order` and `facts`. The kinds are `cart_ready`, `cart_needs_input`, `cart_failed`, `approval_expiring`, `approval_expired`, `approval_declined`, `payment_declined`, `bank_challenge`, `order_placed`, `order_failed`, `order_not_placed_yet`, `order_unconfirmed`, `order_confirmed`, `order_updated`, `card_added`, `store_connected`, `store_connect_failed`, `store_connect_expired`, `card_link_unfinished`, `card_link_expired`, `cart_idle`, `better_price` and `more_found`.

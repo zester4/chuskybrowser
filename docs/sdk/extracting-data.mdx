@@ -7,10 +7,22 @@ Extraction turns a page into structured data your product can use directly, with
 
 ## Extract by kind
 
+**TypeScript / JavaScript**
 ```js
 const data = await browser.extract(tabId, {
   kinds: ['prices', 'tables'],
 });
+```
+
+**Python**
+```python
+data = browser.extract(tab_id, kinds=["prices", "tables"])
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/tabs/$TAB/extract" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"kinds\":[\"prices\",\"tables\"]}"
 ```
 
 The kinds you can ask for:
@@ -28,6 +40,7 @@ Leave `kinds` out to get all of them.
 
 Use a schema when you know exactly which fields you need:
 
+**TypeScript / JavaScript**
 ```js
 const order = await browser.extract(tabId, {
   schema: {
@@ -38,6 +51,23 @@ const order = await browser.extract(tabId, {
     },
   },
 });
+```
+
+**Python**
+```python
+order = browser.extract(tab_id, schema={
+    "type": "object",
+    "properties": {
+        "total": {"type": "string"},
+        "deliveryDate": {"type": "string"},
+    },
+})
+```
+
+**curl**
+```bash
+curl -s -X POST "$BASE/tabs/$TAB/extract" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"schema\":{\"type\":\"object\",\"properties\":{\"total\":{\"type\":\"string\"},\"deliveryDate\":{\"type\":\"string\"}}}}"
 ```
 
 The schema is a standard JSON Schema object. Describe each field and its type, and the result comes back in that shape.

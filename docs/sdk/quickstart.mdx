@@ -27,6 +27,7 @@ Running your own server? Use `CHUSKY_BASE_URL` and `CHUSKY_ACCESS_KEY` instead, 
 
 ## 3. Run a session
 
+**TypeScript / JavaScript**
 ```js
 import { chusky } from './chusky-client.mjs';
 
@@ -44,7 +45,35 @@ console.log(page);
 await browser.closeTab(tabId);
 ```
 
-Run it with `node example.mjs` while the server is running.
+**Python**
+```python
+from chusky import ChuskyClient
+
+# The user ID comes from your own authenticated session.
+browser = ChuskyClient(user_id="customer-42")
+
+tab = browser.open_tab(url="https://example.com", session_key="task-1")
+tab_id = tab["tabId"]
+
+page = browser.snapshot(tab_id)
+print(page)
+
+browser.close_tab(tab_id)
+```
+
+**curl**
+```bash
+TAB=$(curl -s -X POST "$BASE/tabs" \
+  -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"userId\":\"$CHUSKY_USER_ID\",\"sessionKey\":\"task-1\",\"url\":\"https://example.com\"}" | jq -r .tabId)
+
+curl -s "$BASE/tabs/$TAB/snapshot?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+
+curl -s -X DELETE "$BASE/tabs/$TAB?userId=$CHUSKY_USER_ID" -H "Authorization: Bearer $CHUSKYBROWSER_API_KEY"
+```
+
+Run it with `node example.mjs` (or `python3 example.py` for the Python version) while the server is running.
 
 ## Next steps
 
