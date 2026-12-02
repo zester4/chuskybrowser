@@ -45,7 +45,7 @@ const VERSION = JSON.parse(
 const CONFIG = loadMcpConfig();
 // Customers set only CHUSKYBROWSER_API_KEY and reach the built-in gateway address.
 // Self-hosted setups keep CHUSKY_BASE_URL (or fall back to localhost).
-const CUSTOMER_GATEWAY_URL = "https://chuskybrowser-production.up.railway.app/v1";
+const CUSTOMER_GATEWAY_URL = "https://chuskybrowser.up.railway.app/v1";
 const BASE_URL =
   process.env.CHUSKYBROWSER_BASE_URL ||
   (CONFIG.gateway ? CUSTOMER_GATEWAY_URL : process.env.CHUSKY_BASE_URL) ||

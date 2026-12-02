@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DEFAULT_GATEWAY_URL = "https://chuskybrowser-production.up.railway.app/v1"
+DEFAULT_GATEWAY_URL = "https://chuskybrowser.up.railway.app/v1"
 
 
 class ChuskyError(Exception):

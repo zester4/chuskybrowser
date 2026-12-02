@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { stdin, stdout } from 'node:process';
 import { ChuskyClient, ChuskyError } from '../skills/chuskybrowser-setup/scripts/chusky-client.mjs';
 
-const BROWSER_V1 = 'https://chuskybrowser-production.up.railway.app/v1';
+const BROWSER_V1 = 'https://chuskybrowser.up.railway.app/v1';
 const DEFAULT_FRONTEND = 'https://chuskybrowser.lovable.app';
 
 // Settings come from the repo's .env file. Any value missing from .env is asked for.

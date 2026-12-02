@@ -6,7 +6,7 @@
  * frontend's ledger the same way they do for real customer calls.
  *
  * Usage (in .env or the environment, never in chat):
- *   CHUSKY_BASE_URL=https://chuskybrowser-production.up.railway.app
+ *   CHUSKY_BASE_URL=https://chuskybrowser.up.railway.app
  *   CHUSKY_ACCESS_KEY=...                 the server's access key
  *   USAGE_ACCOUNT_ID=...                  the developer account ID to bill (a test account)
  *   USAGE_WAIT_SECONDS=60                 optional
