@@ -22,6 +22,7 @@
  *   GET  /live-viewer/control  (signed token)         -> handoff state for that tab
  *   POST /live-viewer/input    (control token)        -> one validated input action
  *   POST /live-viewer/done     (control token)        -> return the tab to the agent
+ *   POST /live-viewer/takeover (control link)         -> start a handoff if the agent has the tab; returns a token for it
  *
  * Token = base64url(JSON{u,t,e,c?,h?}) + "." + HMAC-SHA256(accessKey, payload).
  *   u  userId            t  tabId            e  expiry (unix seconds)
@@ -41,7 +42,7 @@
  */
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { getControl, setAgent, touchHuman } from '../../lib/tab-control.js';
+import { getControl, setAgent, setHuman, touchHuman } from '../../lib/tab-control.js';
 import {
   DEFAULT_VIEWPORT,
   createRateLimiter,
@@ -405,6 +406,37 @@ export async function register(app, ctx) {
     }
   });
 
+  // Lets the person holding a control link take the tab themselves. It only starts a
+  // handoff when the agent has the tab, so it never replaces a hold someone else has.
+  app.post('/live-viewer/takeover', (req, res) => {
+    if (!secret) return res.status(503).json({ error: 'Live viewer unavailable' });
+
+    const claims = verifyToken(secret, req.query.t);
+    if (!claims) return res.status(401).json({ error: 'Invalid or expired link' });
+    if (claims.c !== 1) {
+      return res.status(403).json({ error: 'control_required', message: 'This link cannot control the tab.' });
+    }
+
+    const current = getControl(claims.t);
+    if (current.mode === 'human' && current.since !== claims.h) {
+      return res.status(409).json({ error: 'handoff_held', message: 'Another handoff holds this tab.' });
+    }
+    if (current.mode !== 'human') {
+      if (!findPage(sessions, claims.u, claims.t)) return res.status(404).json({ error: 'Tab not found' });
+      setHuman(claims.t, { reason: 'viewer takeover' });
+      log('info', 'live-viewer takeover', { userId: claims.u, tabId: claims.t });
+    }
+
+    const since = getControl(claims.t).since;
+    const ttlSeconds = Math.max(1, claims.e - Math.floor(Date.now() / 1000));
+    const token = issueToken(secret, { userId: claims.u, tabId: claims.t, ttlSeconds, control: true, handoffSince: since });
+    res.set('Cache-Control', 'no-store').json({
+      handoff: true,
+      token,
+      expiresAt: new Date(claims.e * 1000).toISOString(),
+    });
+  });
+
   app.post('/live-viewer/done', (req, res) => {
     if (!secret) return res.status(503).json({ error: 'Live viewer unavailable' });
 
@@ -432,5 +464,6 @@ export const HTTP_ONLY_ROUTES = [
   { method: 'GET', path: '/live-viewer/control', reason: 'Control state read by the human viewer page.' },
   { method: 'POST', path: '/live-viewer/input', reason: 'Human input relayed from the viewer page during a handoff.' },
   { method: 'POST', path: '/live-viewer/done', reason: 'The person presses Done in the viewer page to return control.' },
+  { method: 'POST', path: '/live-viewer/takeover', reason: 'The person presses Take control in the viewer page; a human action, not an agent tool.' },
   { method: 'POST', path: '/live-viewer/links', reason: 'Creates a control link for a person; not yet an MCP tool.' },
 ];

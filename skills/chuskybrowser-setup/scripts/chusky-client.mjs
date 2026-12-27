@@ -12,7 +12,7 @@ import { loadDotEnv } from './lib-env.mjs';
 const ENV = { ...loadDotEnv(), ...process.env };
 
 // Built-in customer address. Customers never set or see it.
-export const DEFAULT_GATEWAY_URL = 'https://chuskybrowser-production.up.railway.app/v1';
+export const DEFAULT_GATEWAY_URL = 'https://chuskybrowser.up.railway.app/v1';
 
 export class ChuskyError extends Error {
   constructor(message, status, body) {

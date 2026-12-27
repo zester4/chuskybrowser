@@ -84,6 +84,7 @@
     <span id="dot" aria-hidden="true"></span>
     <span id="label" role="status" aria-live="polite"></span>
     <a id="open" class="btn" href="#" target="_blank" rel="noopener" hidden><span data-icon="open"></span>Open</a>
+    <button id="take" class="btn" type="button" hidden>Take control</button>
     <button id="done" class="btn" type="button" hidden>Done</button>
     <button id="expand" class="btn" type="button" aria-label="Expand live view" aria-pressed="false"><span data-icon="expand"></span></button>
     <button id="min" class="btn" type="button" aria-label="Minimize live view"><span data-icon="minus"></span></button>
@@ -99,6 +100,7 @@
   var thumbLabel = document.getElementById('thumblabel');
   var openLink = document.getElementById('open');
   var doneBtn = document.getElementById('done');
+  var takeBtn = document.getElementById('take');
   var expandBtn = document.getElementById('expand');
   var minBtn = document.getElementById('min');
   var kbd = document.getElementById('kbd');
@@ -140,6 +142,7 @@
     root.classList.toggle('thumb', thumb && !controlActive);
     root.classList.toggle('expanded', expandedMode && !thumb);
     doneBtn.hidden = !(canControl && controlActive);
+    takeBtn.hidden = !(canControl && !controlActive);
     openLink.hidden = !controlActive;
     expandBtn.setAttribute('aria-pressed', String(expandedMode));
     expandBtn.setAttribute('aria-label', expandedMode ? 'Exit full view' : 'Expand live view');
@@ -304,6 +307,30 @@
 
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && expandedMode) { expandedMode = false; render(); }
+  });
+
+  // Take control: the server starts a handoff and returns a token tied to it. Swap in
+  // that token so the input, frame and Done calls use the new handoff.
+  takeBtn.addEventListener('click', async function () {
+    if (!canControl || controlActive) return;
+    takeBtn.disabled = true;
+    try {
+      var res = await fetch('/live-viewer/takeover?t=' + encodeURIComponent(token), { method: 'POST', cache: 'no-store' });
+      if (endedByServer(res)) return;
+      if (!res.ok) { await refreshControl(); return; }
+      var data = await res.json();
+      token = data.token;
+      openLink.href = location.origin + location.pathname + '?t=' + encodeURIComponent(token);
+      controlActive = true;
+      thumb = false;
+      render();
+      refreshControl();
+    } catch (err) {
+      status = 'offline';
+      render();
+    } finally {
+      takeBtn.disabled = false;
+    }
   });
 
   async function refreshControl() {
