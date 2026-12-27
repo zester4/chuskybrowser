@@ -24,7 +24,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { loadEnvFile } from 'node:process';
 import { firefox } from 'playwright-core';
-import { launchOptions } from 'camoufox-js';
+import { launchOptions } from 'camoufox';
 import { createAgentCardService } from '../src/index.js';
 
 const ENV_PATH = resolve(process.cwd(), '.env');
