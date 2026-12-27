@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Self-contained smoke test for mcp/server.mjs — no Jest, no camofox REST server.
-// Run 1 (nothing listening): handshake completes, exactly the 31 built-in tools
+// Run 1 (nothing listening): handshake completes, exactly the built-in tools (from the contract)
 // are listed with valid schemas, and an unknown tool call returns isError.
 // Run 2: a stub HTTP server answers GET /plugins/tools with one plugin tool,
 // which must be listed after the built-ins, and no tools/list_changed may be
@@ -19,39 +19,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
 const SERVER = process.env.CHUSKY_MCP_SERVER || resolve(ROOT, "mcp", "server.mjs");
 
-const EXPECTED_TOOLS = [
-  "chusky_create_tab",
-  "chusky_snapshot",
-  "chusky_click",
-  "chusky_type",
-  "chusky_upload",
-  "chusky_navigate",
-  "chusky_scroll",
-  "chusky_screenshot",
-  "chusky_close_tab",
-  "chusky_evaluate",
-  "chusky_list_tabs",
-  "chusky_activate",
-  "chusky_ax",
-  "chusky_actionables",
-  "chusky_table_rows",
-  "chusky_mouse_wheel",
-  "chusky_drag",
-  "chusky_init_script",
-  "chusky_export_storage_state",
-  "chusky_import_local_storage",
-  "chusky_back",
-  "chusky_forward",
-  "chusky_refresh",
-  "chusky_press",
-  "chusky_select",
-  "chusky_viewport",
-  "chusky_wait",
-  "chusky_extract",
-  "chusky_links",
-  "chusky_images",
-  "chusky_import_cookies",
-];
+// The built-in tool set comes from the same contract the server uses, so this never drifts.
+const { TOOL_NAMES: EXPECTED_TOOLS } = await import(resolve(ROOT, "mcp", "lib", "tool-contracts.mjs"));
 
 const PLUGIN_TOOL = {
   plugin: "youtube",
@@ -188,7 +157,7 @@ async function builtinsOnly() {
   const list = await mcp.call("tools/list", {});
   const tools = list.result.tools;
   const names = tools.map((t) => t.name).sort();
-  check("lists exactly 31 tools", tools.length === 31, `got ${tools.length}`);
+  check("lists exactly the built-in tools", tools.length === EXPECTED_TOOLS.length, `got ${tools.length}`);
   check("tool names match expected", names.join(",") === [...EXPECTED_TOOLS].sort().join(","), `got: ${names.join(",")}`);
 
   for (const t of tools) {
@@ -246,10 +215,10 @@ async function withPluginTools() {
 
     const list = await mcp.call("tools/list", {});
     const tools = list.result.tools;
-    check("lists 32 tools", tools.length === 32, `got ${tools.length}`);
+    check("lists built-ins plus the plugin tool", tools.length === EXPECTED_TOOLS.length + 1, `got ${tools.length}`);
     const yt = tools.find((t) => t.name === "chusky_youtube_transcript");
     check("lists chusky_youtube_transcript", !!yt);
-    check("plugin tool comes after the built-ins", tools.findIndex((t) => t.name === "chusky_youtube_transcript") === 31);
+    check("plugin tool comes after the built-ins", tools.findIndex((t) => t.name === "chusky_youtube_transcript") === EXPECTED_TOOLS.length);
     check("plugin tool has an object inputSchema", yt?.inputSchema?.type === "object" && typeof yt.inputSchema.properties === "object");
     check("plugin tool schema keeps its own properties", !!yt?.inputSchema?.properties?.url);
     check("plugin tool schema has no userId", yt?.inputSchema?.properties?.userId === undefined, "userId must not be exposed for a host-default call");
@@ -297,7 +266,7 @@ async function lateRestServer() {
   try {
     await mcp.handshake();
     const first = await mcp.call("tools/list", {});
-    check("lists only built-ins while REST is down", first.result.tools.length === 31, `got ${first.result.tools.length}`);
+    check("lists only built-ins while REST is down", first.result.tools.length === EXPECTED_TOOLS.length, `got ${first.result.tools.length}`);
 
     up = true;
 
