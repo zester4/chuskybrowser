@@ -21,7 +21,7 @@ import { resolve } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { randomUUID } from 'node:crypto';
 import { firefox } from 'playwright-core';
-import { launchOptions } from 'camoufox-js';
+import { launchOptions } from 'camoufox';
 
 const envPath = resolve(process.cwd(), '.env');
 if (existsSync(envPath)) loadEnvFile(envPath);

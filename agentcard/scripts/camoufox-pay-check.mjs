@@ -24,7 +24,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { firefox } from 'playwright-core';
-import { Camoufox, launchOptions } from 'camoufox-js';
+import { Camoufox, launchOptions } from 'camoufox';
 import { createAgentCardService } from '../src/index.js';
 
 const ENV_PATH = resolve(process.cwd(), '.env');
@@ -87,7 +87,7 @@ function serveFixture(html = ENGINE_FORM) {
 }
 
 async function launchFirefox() {
-  // Same path the server uses: camoufox-js builds the options, playwright-core's firefox launches them.
+  // Same path the server uses: the camoufox package builds the options, playwright-core's firefox launches them.
   const options = await launchOptions({ headless: true });
   options.handleSIGTERM = false;
   options.handleSIGINT = false;

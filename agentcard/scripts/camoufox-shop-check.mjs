@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { firefox } from 'playwright-core';
-import { Camoufox, launchOptions } from 'camoufox-js';
+import { Camoufox, launchOptions } from 'camoufox';
 import { createAgentCardService } from '../src/index.js';
 
 const ENV_PATH = resolve(process.cwd(), '.env');

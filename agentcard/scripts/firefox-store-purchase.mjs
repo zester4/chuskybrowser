@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { firefox } from 'playwright-core';
-import { launchOptions } from 'camoufox-js';
+import { launchOptions } from 'camoufox';
 
 const ENV_PATH = resolve(process.cwd(), '.env');
 if (existsSync(ENV_PATH)) loadEnvFile(ENV_PATH);
