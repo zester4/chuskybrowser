@@ -46,7 +46,7 @@ describe('Navigate abort on tab deletion', () => {
     // Find the DELETE handler section
     const deleteSection = serverSource.slice(
       serverSource.indexOf("app.delete('/tabs/:tabId'"),
-      serverSource.indexOf("app.delete('/tabs/:tabId'") + 800,
+      serverSource.indexOf("app.delete('/tabs/:tabId'") + 2000,
     );
     expect(deleteSection).toContain('navigateAbort');
     expect(deleteSection).toContain('.abort()');

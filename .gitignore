@@ -52,3 +52,5 @@ bench-results/
 # Python bytecode
 __pycache__/
 *.pyc
+# Local git worktrees (e.g. from parallel delegation runs) — keep them out of test discovery
+.worktrees/

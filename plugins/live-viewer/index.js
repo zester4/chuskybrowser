@@ -423,3 +423,14 @@ export async function register(app, ctx) {
     res.set('Cache-Control', 'no-store').json({ ok: true, status: 'agent' });
   });
 }
+
+// Routes that are not agent tools. The viewer pages are for a person opened from a link,
+// and the link route is exposed to agents through the gateway rather than the MCP contract.
+export const HTTP_ONLY_ROUTES = [
+  { method: 'GET', path: '/live-viewer/view', reason: 'Human viewer page, opened from a control link.' },
+  { method: 'GET', path: '/live-viewer/frame', reason: 'Screenshot stream for the human viewer page.' },
+  { method: 'GET', path: '/live-viewer/control', reason: 'Control state read by the human viewer page.' },
+  { method: 'POST', path: '/live-viewer/input', reason: 'Human input relayed from the viewer page during a handoff.' },
+  { method: 'POST', path: '/live-viewer/done', reason: 'The person presses Done in the viewer page to return control.' },
+  { method: 'POST', path: '/live-viewer/links', reason: 'Creates a control link for a person; not yet an MCP tool.' },
+];

@@ -15,5 +15,6 @@ export function loadMcpConfig() {
     // True when the customer key is set, so requests go through the gateway.
     gateway: Boolean(process.env.CHUSKYBROWSER_API_KEY),
     cookiesDir: process.env.CHUSKY_COOKIES_DIR || join(os.homedir(), '.chusky', 'cookies'),
+    allowedUserIds: (process.env.CHUSKY_MCP_USER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }
