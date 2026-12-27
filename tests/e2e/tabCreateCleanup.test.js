@@ -42,10 +42,22 @@ describe('Tab create cleanup', () => {
     try {
       const { tabId: sentinel } = await client.createTab(`${testSiteUrl}/pageA`);
 
-      // The route deadline (30 s by default) fires before the navigation's own
-      // 30 s timeout, which starts later; the message names the deadline.
-      await expect(createTabRequest(client, `${testSiteUrl}/slow-navigation`, { timeout: 45000 }))
-        .rejects.toMatchObject({ status: 500, message: expect.stringContaining('tab create timed out') });
+      // The browser is already up (the sentinel tab opened), so a page that never
+      // finishes loading is a navigation timeout, not a cold start: the client
+      // gets a retriable 504 with its own code, never "Browser is warming up".
+      // When the route deadline's abort carries NS_BINDING_ABORTED it can surface
+      // as 409 navigation_race instead; either way the tab must be cleaned up.
+      const err = await createTabRequest(client, `${testSiteUrl}/slow-navigation`, { timeout: 60000 })
+        .then(() => null, e => e);
+      if (err.status === 409) {
+        expect(err.data).toMatchObject({ code: 'navigation_race' });
+      } else {
+        expect(err).toMatchObject({
+          status: 504,
+          data: { code: 'tab_create_timeout', retryable: true, recovery: 'retry' },
+        });
+      }
+      expect(err.data.error).not.toMatch(/warming/i);
 
       expect(await listTabIds(client)).toEqual([sentinel]);
 

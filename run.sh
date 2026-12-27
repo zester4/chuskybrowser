@@ -19,7 +19,7 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # Check if camoufox browser is installed
-if ! npx camoufox-js --version &> /dev/null 2>&1; then
+if ! node --input-type=module -e "import { isBundledCamoufoxInstalled } from './lib/camoufox-download.js'; process.exit(isBundledCamoufoxInstalled() ? 0 : 1)" &> /dev/null; then
     echo "Fetching Camoufox browser..."
     node bin/chuskybrowser.js fetch-engine
 fi

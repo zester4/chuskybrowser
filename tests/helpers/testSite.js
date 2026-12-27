@@ -12,6 +12,22 @@ function createTestApp() {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z4mQAAAAASUVORK5CYII=';
   
   // Simple pages for navigation tests
+  // A page with its own JavaScript state, as a web app has. Its title
+  // says whether an init script reached the page's own window before the page ran.
+  app.get('/pageGlobal', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Page Global</title></head>
+      <body>
+        <h1>Page global</h1>
+        <script>
+          window.appState = { user: 'ada' };
+          document.title = window.__initHook === 'installed' ? 'hooked' : 'plain';
+        </script>
+      </body></html>
+    `);
+  });
+
   app.get('/pageA', (req, res) => {
     res.send(`
       <!DOCTYPE html>
@@ -35,7 +51,7 @@ function createTestApp() {
       </body></html>
     `);
   });
-  
+
   // A deterministic upstream failure for navigation error handling tests.
   app.get('/unavailable', (req, res) => {
     res.status(503).send('Temporarily unavailable');
@@ -163,6 +179,34 @@ function createTestApp() {
     `);
   });
 
+  // A form whose POST answers slower than a click's timeout: counts each
+  // submit per id, so a test can see whether the click submitted twice.
+  const slowSubmits = new Map();
+  app.get('/slow-form', (req, res) => {
+    const id = String(req.query.id || '');
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Slow Form</title></head>
+      <body>
+        <form method="post" action="/slow-submit?id=${encodeURIComponent(id)}">
+          <button type="submit" id="slowSubmit">Submit</button>
+        </form>
+      </body></html>
+    `);
+  });
+
+  app.post('/slow-submit', (req, res) => {
+    const id = String(req.query.id || '');
+    slowSubmits.set(id, (slowSubmits.get(id) || 0) + 1);
+    setTimeout(() => {
+      res.send('<!DOCTYPE html><html><head><title>Slow Submitted</title></head><body><h1>Slow Submitted</h1></body></html>');
+    }, 5000);
+  });
+
+  app.get('/slow-submit-count', (req, res) => {
+    res.json({ count: slowSubmits.get(String(req.query.id || '')) || 0 });
+  });
+
   app.get('/structure', (req, res) => {
     res.send(`
       <!DOCTYPE html>
@@ -200,6 +244,50 @@ function createTestApp() {
     res.json({ ok: true });
   });
   
+  // Page with a low-level drag target. The endpoint test asserts browser mouse
+  // events arrive at the page and that the final mouseup lands in the target.
+  app.get('/drag', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Drag Test</title>
+      <style>
+        body { margin: 0; font-family: sans-serif; }
+        #source, #target { position: absolute; top: 100px; width: 100px; height: 80px; }
+        #source { left: 40px; background: #4a90e2; color: white; }
+        #target { left: 400px; background: #ddd; border: 2px dashed #555; }
+      </style>
+      </head>
+      <body>
+        <div id="source">Drag source</div>
+        <div id="target">Drop target</div>
+        <p id="status">idle</p>
+        <script>
+          const source = document.getElementById('source');
+          const target = document.getElementById('target');
+          const status = document.getElementById('status');
+          let pressed = false;
+          let moves = 0;
+          source.addEventListener('mousedown', () => {
+            pressed = true;
+            moves = 0;
+            status.textContent = 'pressed';
+          });
+          document.addEventListener('mousemove', () => {
+            if (pressed) moves += 1;
+          });
+          document.addEventListener('mouseup', (event) => {
+            if (!pressed) return;
+            pressed = false;
+            const box = target.getBoundingClientRect();
+            const landed = event.clientX >= box.left && event.clientX <= box.right &&
+              event.clientY >= box.top && event.clientY <= box.bottom;
+            status.textContent = (landed ? 'dropped:' : 'missed:') + moves;
+          });
+        </script>
+      </body></html>
+    `);
+  });
+
   // Page with clickable button
   app.get('/click', (req, res) => {
     res.send(`
@@ -214,6 +302,42 @@ function createTestApp() {
             document.getElementById('result').textContent = 'Button was clicked!';
           });
         </script>
+      </body></html>
+    `);
+  });
+
+  app.get('/click-refs', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Click Ref Test</title></head>
+      <body>
+        <nav><button type="button" id="navigation" onclick="result.textContent = 'Wrong navigation button'">Documents</button></nav>
+        <button type="button" id="unnamed" onclick="result.textContent = 'Clicked unnamed button'"><img alt=""></button>
+        <button type="button" id="save-all" onclick="result.textContent = 'Clicked Save all'">Save all</button>
+        <button type="button" id="save" onclick="result.textContent = 'Clicked Save'">Save</button>
+        <p id="result">Pending</p>
+      </body></html>
+    `);
+  });
+
+  app.get('/click-refs-frame', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Click Frame Ref Test</title></head>
+      <body>
+        <iframe title="Ref Test" name="ref-test" src="/click-refs-frame-content"></iframe>
+      </body></html>
+    `);
+  });
+
+  app.get('/click-refs-frame-content', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Click Frame Content</title></head>
+      <body>
+        <button type="button" onclick="result.textContent = 'Wrong frame button'">Documents</button>
+        <button type="button" onclick="result.textContent = 'Clicked unnamed frame button'"><img alt=""></button>
+        <p id="result">Pending</p>
       </body></html>
     `);
   });
@@ -341,6 +465,25 @@ function createTestApp() {
     `);
   });
 
+  // Element that appears late, plus one that is present but hidden (wait selector tests)
+  app.get('/late-element', (req, res) => {
+    const delay = Number(req.query.delay) || 1500;
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Late Element</title></head>
+      <body>
+        <h1>Late element</h1>
+        <div id="hidden-box" style="display:none">Hidden</div>
+        <script>setTimeout(() => {
+          const el = document.createElement('div');
+          el.id = 'late';
+          el.textContent = 'Arrived';
+          document.body.appendChild(el);
+        }, ${delay});</script>
+      </body></html>
+    `);
+  });
+
   // Page with scrollable content
   app.get('/scroll', (req, res) => {
     const items = Array.from({ length: 100 }, (_, i) => `<p id="item${i}">Item ${i}</p>`).join('\n');
@@ -369,12 +512,14 @@ function createTestApp() {
   });
 
   app.get('/popup-target', (req, res) => {
+    const closesItself = req.query.close === '1';
     res.send(`
       <!DOCTYPE html>
       <html><head><title>Popup Target</title></head>
       <body>
         <h1>Popup Target Page</h1>
         <p>This page was opened as a popup.</p>
+        ${closesItself ? '<script>setTimeout(() => window.close(), 50)</script>' : ''}
       </body></html>
     `);
   });

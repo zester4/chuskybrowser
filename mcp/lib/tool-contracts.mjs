@@ -1,7 +1,7 @@
 /**
  * Canonical tool contracts for the chuskybrowser REST API.
  *
- * Single source of truth shared by two hosts that expose the same 11 tools:
+ * Single source of truth shared by two hosts that expose the same 31 tools:
  *   - mcp/server.mjs   (stdio MCP server for Claude Code, Codex, agy, Cursor, opencode)
  *   - plugin.ts        (OpenClaw plugin)
  *
@@ -18,6 +18,7 @@
  *     `Authorization: Bearer <apiKey>` (or loopback + non-production).
  *
  * Each buildRequest() result declares `auth: 'accessKey' | 'apiKey' | 'none'`
+ * (plugin tool requests use `'plugin'`: the access key, else the API key)
  * and `responseKind: 'json' | 'snapshot' | 'image'` so the host's fetch layer
  * and response adapter stay declarative.
  */
@@ -35,7 +36,7 @@ import { readCookieFile } from './cookies.mjs';
  * @typedef {Object} RequestSpec
  * @property {string} method - HTTP method.
  * @property {string} path - Path (already includes query string when needed).
- * @property {'accessKey'|'apiKey'|'none'} auth
+ * @property {'accessKey'|'apiKey'|'plugin'|'none'} auth
  * @property {'json'|'snapshot'|'image'} responseKind
  * @property {object} [body] - JSON body.
  * @property {object} [meta] - Extra metadata for response shaping.
@@ -107,19 +108,40 @@ export const TOOL_DEFS = [
           type: 'number',
           description: 'Character offset for paginated snapshots. Use nextOffset from a previous truncated response.',
         },
+        annotateScreenshot: {
+          type: 'boolean',
+          description: 'Include screenshotAnnotations: per-ref bounding boxes aligned with the screenshot pixel space, for coordinate clicking (default false).',
+        },
       },
       required: ['tabId'],
     },
   },
   {
     name: 'chusky_click',
-    description: 'Click an element in a Camoufox tab by ref (e.g., e1) or CSS selector.',
+    description:
+      'Click an element in a browser tab by ref (e.g., e1), CSS selector, or exact {x, y} coordinates. ' +
+      'Coordinates pair with the screenshotAnnotations from chusky_snapshot. ' +
+      'Optionally pass expected_role and/or expected_accessible_name to assert the target is still the element you expected before the click lands.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'string', description: 'Tab identifier' },
         ref: { type: 'string', description: 'Element ref from snapshot (e.g., e1)' },
         selector: { type: 'string', description: 'CSS selector (alternative to ref)' },
+        coordinates: {
+          type: 'object',
+          properties: { x: { type: 'number' }, y: { type: 'number' } },
+          required: ['x', 'y'],
+          description: 'Exact viewport pixel coordinates (alternative to ref/selector)',
+        },
+        expected_role: {
+          type: 'string',
+          description: 'Assert the resolved target has this ARIA role before clicking',
+        },
+        expected_accessible_name: {
+          type: 'string',
+          description: 'Assert the resolved target has this accessible name before clicking',
+        },
       },
       required: ['tabId'],
     },
@@ -134,9 +156,43 @@ export const TOOL_DEFS = [
         ref: { type: 'string', description: 'Element ref from snapshot (e.g., e2)' },
         selector: { type: 'string', description: 'CSS selector (alternative to ref)' },
         text: { type: 'string', description: 'Text to type' },
+        mode: {
+          type: 'string',
+          enum: ['fill', 'keyboard'],
+          description:
+            'fill (default): set the value at once, needs ref or selector. keyboard: real key presses, one character at a time, for inputs that ignore fill (contenteditable, some framework inputs); ref/selector optional, types into the focused element if omitted',
+        },
+        delay: { type: 'number', minimum: 0, description: 'keyboard mode only: milliseconds between key presses (default 30)' },
         pressEnter: { type: 'boolean', description: 'Press Enter after typing' },
       },
       required: ['tabId', 'text'],
+    },
+  },
+  {
+    name: 'chusky_upload',
+    description:
+      'Attach files to a file upload control in a browser tab without the native OS file dialog. ' +
+      'Each path must be an absolute path inside the server upload directory (CHUSKY_UPLOADS_DIR, default ~/.camofox/uploads). ' +
+      'Pass the upload trigger ref or selector from a snapshot; it may be omitted when the page already has an <input type="file">.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        path: {
+          anyOf: [
+            { type: 'string' },
+            { type: 'array', items: { type: 'string' }, minItems: 1 },
+          ],
+          description: 'Absolute file path, or array of paths, inside CHUSKY_UPLOADS_DIR',
+        },
+        ref: { type: 'string', description: 'Upload trigger element ref from snapshot (e.g., e36)' },
+        selector: { type: 'string', description: 'Upload trigger CSS selector (alternative to ref)' },
+        timeout: {
+          type: 'number',
+          description: 'Milliseconds to wait for the upload input or file chooser to appear after the trigger (default 12000)',
+        },
+      },
+      required: ['tabId', 'path'],
     },
   },
   {
@@ -178,6 +234,10 @@ export const TOOL_DEFS = [
       type: 'object',
       properties: {
         tabId: { type: 'string', description: 'Tab identifier' },
+        fullPage: {
+          type: 'boolean',
+          description: 'Capture the full scrollable page instead of the viewport (default false)',
+        },
       },
       required: ['tabId'],
     },
@@ -236,6 +296,17 @@ export const TOOL_DEFS = [
           type: 'string',
           description: 'JavaScript expression to evaluate in the page context',
         },
+        timeoutMs: {
+          type: 'number',
+          description:
+            'Evaluate deadline in ms (1000 to 900000, default 30000). Over 30000 the script runs as a server job and this call waits for it. On timeout the tab is kept.',
+        },
+        world: {
+          type: 'string',
+          enum: ['main', 'isolated'],
+          description:
+            "main (default): the page's own JavaScript world, where page globals and app state are visible. isolated: browser's sandbox, which shares the DOM but cannot see page scripts or be seen by them.",
+        },
       },
       required: ['tabId', 'expression'],
     },
@@ -244,6 +315,278 @@ export const TOOL_DEFS = [
     name: 'chusky_list_tabs',
     description: 'List all open Chusky tabs for the current session.',
     inputSchema: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'chusky_activate',
+    description: 'Bring a browser tab to the front (focus/activate it).',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'string', description: 'Tab identifier' } },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_ax',
+    description:
+      'Get the raw accessibility tree of a browser page (unfiltered, no element refs). Use chusky_snapshot for interaction; use this to inspect the full ARIA structure.',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'string', description: 'Tab identifier' } },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_actionables',
+    description:
+      'List the clickable and fillable elements on a browser page as candidate interaction targets, each with its ref.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        limit: { type: 'number', description: 'Maximum candidates to return (default 200)' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_table_rows',
+    description:
+      'Read one page of rows from a table on a browser page. Table ids come from chusky_snapshot (table.id or positional table-N). Use offset/limit to page through large tables.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        tableId: { type: 'string', description: 'Table id from a snapshot (e.g., table-0)' },
+        offset: { type: 'number', description: 'Row offset to start from (default 0)' },
+        limit: { type: 'number', description: 'Maximum rows to return' },
+      },
+      required: ['tabId', 'tableId'],
+    },
+  },
+  {
+    name: 'chusky_mouse_wheel',
+    description:
+      'Send a mouse wheel scroll over a specific element (by ref) or coordinate in a browser tab. Unlike chusky_scroll (which scrolls the page), this wheels over nested scrollable containers and hover menus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        ref: { type: 'string', description: 'Element ref to wheel over (from snapshot)' },
+        x: { type: 'number', description: 'X coordinate to wheel over (with y; alternative to ref)' },
+        y: { type: 'number', description: 'Y coordinate to wheel over (with x; alternative to ref)' },
+        deltaX: { type: 'number', description: 'Horizontal wheel delta' },
+        deltaY: { type: 'number', description: 'Vertical wheel delta' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_drag',
+    description:
+      'Perform a trusted press-move-release mouse drag between two coordinates in a browser tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        start: {
+          type: 'object',
+          properties: { x: { type: 'number' }, y: { type: 'number' } },
+          required: ['x', 'y'],
+          description: 'Start point',
+        },
+        end: {
+          type: 'object',
+          properties: { x: { type: 'number' }, y: { type: 'number' } },
+          required: ['x', 'y'],
+          description: 'End point',
+        },
+        steps: { type: 'number', description: 'Intermediate move steps (default 20)' },
+        button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Mouse button (default left)' },
+      },
+      required: ['tabId', 'start', 'end'],
+    },
+  },
+  {
+    name: 'chusky_init_script',
+    description:
+      'Register a script that runs in the page context before every subsequent navigation in a browser tab. Use to install fetch/XHR hooks that must catch the first request after a reload. Scripts accumulate and are dropped when the tab closes. Runs arbitrary JS, like chusky_evaluate.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        script: { type: 'string', description: 'JavaScript source to run before each navigation' },
+        world: {
+          type: 'string',
+          enum: ['main', 'isolated'],
+          description:
+            "main (default): the page's own JavaScript world, so a fetch or XHR hook sees the page's requests. isolated: browser's sandbox, invisible to the page.",
+        },
+      },
+      required: ['tabId', 'script'],
+    },
+  },
+  {
+    name: 'chusky_export_storage_state',
+    description:
+      'Export the current session cookies and storage state (Playwright storageState format) for the current user.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'chusky_import_local_storage',
+    description:
+      'Seed localStorage for one or more HTTP(S) origins in the current session. Each origin entry has { origin, localStorage: [{ name, value }] }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        origins: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              origin: { type: 'string', description: 'HTTP or HTTPS origin, e.g. https://example.com' },
+              localStorage: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { name: { type: 'string' }, value: { type: 'string' } },
+                  required: ['name', 'value'],
+                },
+              },
+            },
+            required: ['origin', 'localStorage'],
+          },
+        },
+      },
+      required: ['origins'],
+    },
+  },
+  {
+    name: 'chusky_back',
+    description: 'Go back one entry in a browser tab\'s history.',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'string', description: 'Tab identifier' } },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_forward',
+    description: 'Go forward one entry in a browser tab\'s history.',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'string', description: 'Tab identifier' } },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_refresh',
+    description: 'Reload the current page in a browser tab.',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'string', description: 'Tab identifier' } },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_press',
+    description:
+      'Press a single keyboard key in a browser tab (e.g., Enter, Escape, Tab, ArrowDown). Use chusky_type to enter text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        key: { type: 'string', description: 'Key name, e.g. Enter, Escape, Tab, ArrowDown' },
+      },
+      required: ['tabId', 'key'],
+    },
+  },
+  {
+    name: 'chusky_select',
+    description:
+      'Choose an option in a native <select> dropdown in a browser tab, by ref or CSS selector. The option is matched by value or visible label.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        ref: { type: 'string', description: 'Select element ref from snapshot' },
+        selector: { type: 'string', description: 'CSS selector (alternative to ref)' },
+        option: { type: 'string', description: 'Option value or visible label to select' },
+      },
+      required: ['tabId', 'option'],
+    },
+  },
+  {
+    name: 'chusky_viewport',
+    description: 'Set the viewport (window) size of a browser tab in pixels.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        width: { type: 'number', description: 'Viewport width in pixels' },
+        height: { type: 'number', description: 'Viewport height in pixels' },
+      },
+      required: ['tabId', 'width', 'height'],
+    },
+  },
+  {
+    name: 'chusky_wait',
+    description:
+      'Wait for a browser page to settle before continuing: up to timeout ms, optionally until the network is idle, optionally dismissing a consent dialog. With selector, wait until a matching element reaches state instead, and fail with selector_timeout if it does not.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        selector: { type: 'string', description: 'CSS selector to wait for (optional)' },
+        state: { type: 'string', enum: ['visible', 'attached', 'hidden', 'detached'], description: 'State the selector must reach (default visible)' },
+        timeout: { type: 'number', description: 'Maximum milliseconds to wait (default 10000)' },
+        waitForNetwork: { type: 'boolean', description: 'Wait for network idle (default true)' },
+        dismissConsent: { type: 'boolean', description: 'Attempt to dismiss a cookie/consent dialog (default false)' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_extract',
+    description:
+      'Extract structured data from a browser page using a JSON Schema describing the fields to pull out. Returns data matching the schema.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        schema: { type: 'object', description: 'JSON Schema describing the data to extract' },
+      },
+      required: ['tabId', 'schema'],
+    },
+  },
+  {
+    name: 'chusky_links',
+    description: 'List the links on a browser page, with pagination.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        limit: { type: 'number', description: 'Maximum links to return (default 50)' },
+        offset: { type: 'number', description: 'Offset to start from (default 0)' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'chusky_images',
+    description:
+      'List the images on a browser page. Optionally inline the image bytes (base64) up to a byte cap.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Tab identifier' },
+        limit: { type: 'number', description: 'Maximum images to return (default 8, max 20)' },
+        includeData: { type: 'boolean', description: 'Inline base64 image bytes (default false)' },
+        maxBytes: { type: 'number', description: 'Per-image byte cap when includeData is true' },
+      },
+      required: ['tabId'],
+    },
   },
   {
     name: 'chusky_import_cookies',
@@ -465,76 +808,6 @@ export const TOOL_DEFS = [
     },
   },
   {
-    name: 'chusky_extract',
-    description:
-      'Pull structured data from the page as JSON. Give a schema describing the fields you want and get the extracted values back. Prefer this to reading the whole snapshot when you only need specific fields.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        tabId: { type: 'string', description: 'Tab identifier' },
-        schema: { type: 'object', description: 'JSON Schema of the fields to extract' },
-        kinds: { type: 'array', items: { type: 'string' }, description: 'Optional kinds of content to look at, e.g. ["links","tables"]' },
-      },
-      required: ['tabId'],
-    },
-  },
-  {
-    name: 'chusky_select',
-    description: 'Choose an option in a native dropdown (select element). Give the element by ref from the snapshot, or by CSS selector.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        tabId: { type: 'string', description: 'Tab identifier' },
-        ref: { type: 'string', description: 'Element ref from the snapshot, e.g. e4' },
-        selector: { type: 'string', description: 'CSS selector, if no ref' },
-        option: { type: 'string', description: 'Text or value of the option to choose' },
-      },
-      required: ['tabId', 'option'],
-    },
-  },
-  {
-    name: 'chusky_upload',
-    description:
-      'Attach a file to a file input on the page. The file must already be in the server uploads folder; give its name or path inside that folder. Target the input by ref from the snapshot, or by CSS selector.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        tabId: { type: 'string', description: 'Tab identifier' },
-        path: { type: 'string', description: 'File name or path inside the server uploads folder' },
-        ref: { type: 'string', description: 'Element ref of the file input' },
-        selector: { type: 'string', description: 'CSS selector of the file input, if no ref' },
-        timeout: { type: 'number', description: 'Milliseconds to wait for the input' },
-      },
-      required: ['tabId', 'path'],
-    },
-  },
-  {
-    name: 'chusky_wait',
-    description: 'Wait until an element appears on the page, or for a fixed time. Use after an action that loads new content.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        tabId: { type: 'string', description: 'Tab identifier' },
-        selector: { type: 'string', description: 'CSS selector to wait for' },
-        timeout: { type: 'number', description: 'Milliseconds to wait before giving up' },
-      },
-      required: ['tabId'],
-    },
-  },
-  {
-    name: 'chusky_viewport',
-    description: 'Set the page size in pixels, for example to check a mobile or desktop layout.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        tabId: { type: 'string', description: 'Tab identifier' },
-        width: { type: 'integer', description: 'Width in pixels' },
-        height: { type: 'integer', description: 'Height in pixels' },
-      },
-      required: ['tabId', 'width', 'height'],
-    },
-  },
-  {
     name: 'chusky_checkpoint',
     description:
       'Check the page for something that needs a person (a login, a CAPTCHA, a confirmation). If one is found, the tab is handed to the user and the response includes a controlUrl to send them unchanged.',
@@ -621,6 +894,14 @@ export const TOOL_DEFS = [
   },
 ];
 
+// Optional per-call profile, so one host can reach tabs opened under another userId.
+for (const def of TOOL_DEFS) {
+  Object.assign(def.inputSchema.properties, {
+    userId: { type: 'string', description: "Camofox profile that owns the tab (default: this host's userId; others must be listed in CHUSKY_MCP_USER_IDS)" },
+    sessionKey: { type: 'string', description: "Tab group within the profile, used when creating a tab (default: this host's sessionKey)" },
+  });
+}
+
 /** Quick name → def lookup. */
 export const TOOL_BY_NAME = Object.fromEntries(TOOL_DEFS.map((t) => [t.name, t]));
 
@@ -663,6 +944,7 @@ export function buildRequest(name, args, ctx) {
     case 'chusky_snapshot': {
       const params = new URLSearchParams({ userId, includeScreenshot: 'true' });
       if (args.offset != null && args.offset !== '') params.set('offset', String(args.offset));
+      if (args.annotateScreenshot === true || args.annotateScreenshot === 'true') params.set('annotateScreenshot', 'true');
       return {
         method: 'GET',
         path: `/tabs/${args.tabId}/snapshot?${params}`,
@@ -702,13 +984,24 @@ export function buildRequest(name, args, ctx) {
         responseKind: 'json',
         body: { ...without(args), userId },
       };
-    case 'chusky_screenshot':
+    case 'chusky_upload':
+      return {
+        method: 'POST',
+        path: `/tabs/${args.tabId}/upload`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { ...without(args), userId },
+      };
+    case 'chusky_screenshot': {
+      const params = new URLSearchParams({ userId });
+      if (args.fullPage === true || args.fullPage === 'true') params.set('fullPage', 'true');
       return {
         method: 'GET',
-        path: `/tabs/${args.tabId}/screenshot?${new URLSearchParams({ userId })}`,
+        path: `/tabs/${args.tabId}/screenshot?${params}`,
         auth: 'accessKey',
         responseKind: 'image',
       };
+    }
     case 'chusky_close_tab':
       return {
         method: 'DELETE',
@@ -744,8 +1037,112 @@ export function buildRequest(name, args, ctx) {
         path: `/tabs/${args.tabId}/evaluate`,
         auth: 'accessKey',
         responseKind: 'json',
-        body: { userId, expression: args.expression },
+        body: { userId, expression: args.expression, ...(args.timeoutMs != null ? { timeoutMs: args.timeoutMs } : {}), ...(args.world != null ? { world: args.world } : {}) },
       };
+    case 'chusky_activate':
+      return {
+        method: 'POST',
+        path: `/tabs/${args.tabId}/activate`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { userId },
+      };
+    case 'chusky_ax':
+      return {
+        method: 'GET',
+        path: `/tabs/${args.tabId}/ax?${new URLSearchParams({ userId })}`,
+        auth: 'accessKey',
+        responseKind: 'json',
+      };
+    case 'chusky_actionables': {
+      const params = new URLSearchParams({ userId });
+      if (args.limit != null && args.limit !== '') params.set('limit', String(args.limit));
+      return {
+        method: 'GET',
+        path: `/tabs/${args.tabId}/actionables?${params}`,
+        auth: 'accessKey',
+        responseKind: 'json',
+      };
+    }
+    case 'chusky_table_rows': {
+      const params = new URLSearchParams({ userId });
+      if (args.offset != null && args.offset !== '') params.set('offset', String(args.offset));
+      if (args.limit != null && args.limit !== '') params.set('limit', String(args.limit));
+      return {
+        method: 'GET',
+        path: `/tabs/${args.tabId}/tables/${encodeURIComponent(args.tableId)}/rows?${params}`,
+        auth: 'accessKey',
+        responseKind: 'json',
+      };
+    }
+    case 'chusky_mouse_wheel':
+      return {
+        method: 'POST',
+        path: `/tabs/${args.tabId}/mouse-wheel`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { ...without(args), userId },
+      };
+    case 'chusky_drag':
+      return {
+        method: 'POST',
+        path: `/tabs/${args.tabId}/drag`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { ...without(args), userId },
+      };
+    case 'chusky_init_script':
+      return {
+        method: 'POST',
+        path: `/tabs/${args.tabId}/init-script`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { userId, script: args.script, ...(args.world != null ? { world: args.world } : {}) },
+      };
+    case 'chusky_export_storage_state':
+      return {
+        method: 'GET',
+        path: `/sessions/${encodeURIComponent(userId)}/storage_state`,
+        auth: 'accessKey',
+        responseKind: 'json',
+      };
+    case 'chusky_import_local_storage':
+      return {
+        method: 'POST',
+        path: `/sessions/${encodeURIComponent(userId)}/local-storage`,
+        auth: 'accessKey',
+        responseKind: 'json',
+        body: { origins: args.origins },
+      };
+    case 'chusky_back':
+      return { method: 'POST', path: `/tabs/${args.tabId}/back`, auth: 'accessKey', responseKind: 'json', body: { userId } };
+    case 'chusky_forward':
+      return { method: 'POST', path: `/tabs/${args.tabId}/forward`, auth: 'accessKey', responseKind: 'json', body: { userId } };
+    case 'chusky_refresh':
+      return { method: 'POST', path: `/tabs/${args.tabId}/refresh`, auth: 'accessKey', responseKind: 'json', body: { userId } };
+    case 'chusky_press':
+      return { method: 'POST', path: `/tabs/${args.tabId}/press`, auth: 'accessKey', responseKind: 'json', body: { userId, key: args.key } };
+    case 'chusky_select':
+      return { method: 'POST', path: `/tabs/${args.tabId}/select`, auth: 'accessKey', responseKind: 'json', body: { ...without(args), userId } };
+    case 'chusky_viewport':
+      return { method: 'POST', path: `/tabs/${args.tabId}/viewport`, auth: 'accessKey', responseKind: 'json', body: { userId, width: args.width, height: args.height } };
+    case 'chusky_wait':
+      return { method: 'POST', path: `/tabs/${args.tabId}/wait`, auth: 'accessKey', responseKind: 'json', body: { ...without(args), userId } };
+    case 'chusky_extract':
+      return { method: 'POST', path: `/tabs/${args.tabId}/extract`, auth: 'accessKey', responseKind: 'json', body: { userId, schema: args.schema } };
+    case 'chusky_links': {
+      const params = new URLSearchParams({ userId });
+      if (args.limit != null && args.limit !== '') params.set('limit', String(args.limit));
+      if (args.offset != null && args.offset !== '') params.set('offset', String(args.offset));
+      return { method: 'GET', path: `/tabs/${args.tabId}/links?${params}`, auth: 'accessKey', responseKind: 'json' };
+    }
+    case 'chusky_images': {
+      const params = new URLSearchParams({ userId });
+      if (args.limit != null && args.limit !== '') params.set('limit', String(args.limit));
+      if (args.includeData === true || args.includeData === 'true') params.set('includeData', 'true');
+      if (args.maxBytes != null && args.maxBytes !== '') params.set('maxBytes', String(args.maxBytes));
+      return { method: 'GET', path: `/tabs/${args.tabId}/images?${params}`, auth: 'accessKey', responseKind: 'json' };
+    }
     case 'chusky_list_tabs':
       return {
         method: 'GET',
@@ -880,46 +1277,6 @@ export function buildRequest(name, args, ctx) {
         responseKind: 'json',
         body: { userId, tabId: args.tabId, control: args.control, ttlSeconds: args.ttlSeconds },
       };
-    case 'chusky_extract':
-      return {
-        method: 'POST',
-        path: `/tabs/${encodeURIComponent(args.tabId)}/extract`,
-        auth: 'accessKey',
-        responseKind: 'json',
-        body: { userId, schema: args.schema, kinds: args.kinds },
-      };
-    case 'chusky_select':
-      return {
-        method: 'POST',
-        path: `/tabs/${encodeURIComponent(args.tabId)}/select`,
-        auth: 'accessKey',
-        responseKind: 'json',
-        body: { userId, ref: args.ref, selector: args.selector, option: args.option },
-      };
-    case 'chusky_upload':
-      return {
-        method: 'POST',
-        path: `/tabs/${encodeURIComponent(args.tabId)}/upload`,
-        auth: 'accessKey',
-        responseKind: 'json',
-        body: { userId, path: args.path, ref: args.ref, selector: args.selector, timeout: args.timeout },
-      };
-    case 'chusky_wait':
-      return {
-        method: 'POST',
-        path: `/tabs/${encodeURIComponent(args.tabId)}/wait`,
-        auth: 'accessKey',
-        responseKind: 'json',
-        body: { userId, selector: args.selector, timeout: args.timeout },
-      };
-    case 'chusky_viewport':
-      return {
-        method: 'POST',
-        path: `/tabs/${encodeURIComponent(args.tabId)}/viewport`,
-        auth: 'accessKey',
-        responseKind: 'json',
-        body: { userId, width: args.width, height: args.height },
-      };
     case 'chusky_checkpoint':
       return {
         method: 'POST',
@@ -1043,6 +1400,13 @@ export function authHeaders(spec, config) {
     if (!config.accessKey) return {}; // server not gated — no header needed
     return { Authorization: `Bearer ${config.accessKey}` };
   }
+  if (spec.auth === 'plugin') {
+    // Plugin routes use ctx.auth() (requireAuth), which accepts either key.
+    // GET /plugins/tools has no route-level auth; the global gate wants the
+    // access key, which is sent first when the host has one.
+    const key = config.accessKey || config.apiKey;
+    return key ? { Authorization: `Bearer ${key}` } : {};
+  }
   if (spec.auth === 'apiKey') {
     // apiKey presence is enforced by buildCookieRequest(); here we only attach it.
     return { Authorization: `Bearer ${config.apiKey}` };
@@ -1051,29 +1415,72 @@ export function authHeaders(spec, config) {
 }
 
 /**
+ * A tab create that outlived the server's deadline while the browser, or a big
+ * saved profile's restore, was still warming up: 503 with
+ * `code: 'tab_create_warming'` and a Retry-After. The work goes on server-side,
+ * so the same request is retried for up to WARMING_RETRY_BUDGET_MS, and the
+ * agent gets the tab or a final error rather than a warming error to retry.
+ */
+const WARMING_CODE = 'tab_create_warming';
+const WARMING_RETRY_BUDGET_MS = 90000;
+const WARMING_RETRY_DEFAULT_MS = 5000;
+
+const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isWarming(status, text) {
+  if (status !== 503) return false;
+  try {
+    return JSON.parse(text)?.code === WARMING_CODE;
+  } catch {
+    return false;
+  }
+}
+
+/** Retry-After as milliseconds: delta-seconds or an HTTP date; the default when absent or unreadable. */
+function retryAfterMs(value, now) {
+  if (value == null || value === '') return WARMING_RETRY_DEFAULT_MS;
+  const trimmed = String(value).trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const at = Date.parse(trimmed);
+  return Number.isNaN(at) ? WARMING_RETRY_DEFAULT_MS : Math.max(0, at - now);
+}
+
+/**
  * Execute a request spec against a REST base URL. Shared by the MCP server and
  * the OpenClaw plugin so the wire-level behavior (auth headers, image decoding,
- * error formatting) is identical across hosts.
+ * error formatting, the warming retry) is identical across hosts.
  *
  * @param {string} baseUrl - REST server origin (e.g. http://localhost:9377).
  * @param {RequestSpec} spec
  * @param {{accessKey?: string, apiKey?: string}} config
+ * @param {{sleep?: (ms: number) => Promise<void>, now?: () => number, log?: (line: string) => void}} [io] -
+ *   Waits, clock and the one-line-per-retry log (stderr by default; stdout carries the MCP protocol).
  * @returns {Promise<unknown>} JSON value, or an image content block for image specs.
  * @throws {Error} on non-2xx, or when an image route returns non-image bytes.
  */
-export async function fetchSpec(baseUrl, spec, config) {
+export async function fetchSpec(baseUrl, spec, config, { sleep = realSleep, now = Date.now, log = (line) => console.error(line) } = {}) {
   const headers = {
     'Content-Type': 'application/json',
     ...authHeaders(spec, config),
   };
-  const res = await fetch(`${baseUrl}${spec.path}`, {
-    method: spec.method,
-    headers,
-    body: spec.body ? JSON.stringify(spec.body) : undefined,
-  });
-  if (!res.ok) {
+  const started = now();
+  let res;
+  for (let retries = 0; ; retries++) {
+    res = await fetch(`${baseUrl}${spec.path}`, {
+      method: spec.method,
+      headers,
+      body: spec.body ? JSON.stringify(spec.body) : undefined,
+    });
+    if (res.ok) break;
     const text = await res.text();
-    throw new Error(`${res.status}: ${text}`);
+    if (!isWarming(res.status, text)) throw new Error(`${res.status}: ${text}`);
+    const elapsed = now() - started;
+    const waitMs = retryAfterMs(res.headers.get('retry-after'), Date.now());
+    if (elapsed + waitMs > WARMING_RETRY_BUDGET_MS) {
+      throw new Error(`${res.status}: ${text} (still warming up after ${retries} retries over ${Math.round(elapsed / 1000)} s)`);
+    }
+    log(`[camofox] ${spec.method} ${spec.path.split('?')[0]}: 503 ${WARMING_CODE}, retry ${retries + 1} in ${Math.round(waitMs / 1000)} s (${Math.round(elapsed / 1000)} s of ${WARMING_RETRY_BUDGET_MS / 1000} s)`);
+    await sleep(waitMs);
   }
   if (spec.responseKind === 'image') {
     const contentType = res.headers.get('content-type') || '';
@@ -1099,14 +1506,65 @@ export async function fetchSpec(baseUrl, spec, config) {
  * @param {CallContext} ctx - { userId, sessionKey }.
  * @param {string} baseUrl - REST server origin.
  * @param {{apiKey?: string, accessKey?: string, cookiesDir: string}} config - server config.
+ * @param {object} [io] - fetchSpec's waits, clock and retry log.
  * @returns {Promise<{spec: RequestSpec, payload: unknown}>}
  */
-export async function runTool(name, args, ctx, baseUrl, config) {
+export async function runTool(name, args, ctx, baseUrl, config, io) {
+  ({ args, ctx } = resolveCallContext(args, ctx, config));
+  if (name === 'chusky_evaluate' && args.timeoutMs > 30000) return runEvaluateJob(args, ctx, baseUrl, config);
   const spec =
     name === 'chusky_import_cookies'
       ? await buildCookieRequest(args, ctx, config)
       : buildRequest(name, args, ctx);
-  const payload = await fetchSpec(baseUrl, spec, config);
+  const payload = await fetchSpec(baseUrl, spec, config, io);
+  return { spec, payload };
+}
+
+/**
+ * Apply the per-call userId/sessionKey overrides: check the userId allowlist and
+ * strip both from the tool arguments.
+ *
+ * @param {Record<string, unknown>} args
+ * @param {CallContext} ctx
+ * @param {{allowedUserIds?: string[]}} config
+ * @returns {{args: Record<string, unknown>, ctx: CallContext}}
+ */
+export function resolveCallContext(args, ctx, config) {
+  const { userId, sessionKey, ...rest } = args;
+  // A profile is a signed-in identity, so a host reaches only the ones its operator listed.
+  if (userId && userId !== ctx.userId && !(config.allowedUserIds || []).includes(userId)) {
+    throw new Error(`userId "${userId}" is not in CHUSKY_MCP_USER_IDS`);
+  }
+  return {
+    args: rest,
+    ctx: { userId: userId || ctx.userId, sessionKey: sessionKey || ctx.sessionKey },
+  };
+}
+
+/**
+ * A long evaluate runs as a server job read back in short waits: Node fetch drops a response
+ * slower than 300 s. A server without jobs answers the start request synchronously instead.
+ */
+async function runEvaluateJob(args, ctx, baseUrl, config) {
+  const spec = buildRequest('chusky_evaluate', args, ctx);
+  spec.body.async = true;
+  const deadline = Date.now() + args.timeoutMs + 60000;
+  let payload = await fetchSpec(baseUrl, spec, config);
+  while (payload?.jobId && payload.state === 'running') {
+    if (Date.now() > deadline) {
+      throw new Error(`504: ${JSON.stringify({ ...payload, code: 'evaluate_timeout', tabKept: true, error: 'job still running past its deadline' })}`);
+    }
+    const params = new URLSearchParams({ userId: ctx.userId, waitMs: '60000' });
+    payload = await fetchSpec(baseUrl, {
+      method: 'GET',
+      path: `/tabs/${args.tabId}/evaluate/${payload.jobId}?${params}`,
+      auth: 'accessKey',
+      responseKind: 'json',
+    }, config);
+  }
+  if (payload?.jobId && payload.state !== 'done') {
+    throw new Error(`${payload.state === 'timeout' ? 504 : 500}: ${JSON.stringify(payload)}`);
+  }
   return { spec, payload };
 }
 

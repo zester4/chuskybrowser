@@ -37,6 +37,7 @@
  * Registers:
  *   GET /vnc/status -- report watcher state and configured ports
  *   GET /sessions/:userId/storage_state -- export Playwright storageState as JSON
+ *   POST /sessions/:userId/front -- raise the user's newest window on the shared display
  *
  * Events emitted:
  *   vnc:watcher:started    { pid }
@@ -47,6 +48,16 @@
 import { resolveVncConfig, startWatcher } from './vnc-launcher.js';
 import { requireAuth } from '../../lib/auth.js';
 import { removeXvfbDisplayFiles } from '../../lib/tmp-cleanup.js';
+import { virtualDisplayServerEnv } from '../../lib/plugin-capabilities.js';
+
+const OPERATOR_ONLY = 'operator tooling for interactive login, not an agent action';
+
+/** Routes this plugin mounts that are deliberately not exposed as MCP tools. */
+export const HTTP_ONLY_ROUTES = [
+  { method: 'GET', path: '/vnc/status', reason: OPERATOR_ONLY },
+  { method: 'GET', path: '/sessions/:userId/storage_state', reason: OPERATOR_ONLY },
+  { method: 'POST', path: '/sessions/:userId/front', reason: OPERATOR_ONLY },
+];
 
 export async function register(app, ctx, pluginConfig = {}) {
   const { events, config, log, sessions, VirtualDisplay, safeError } = ctx;
@@ -64,8 +75,12 @@ export async function register(app, ctx, pluginConfig = {}) {
   const { resolution } = vncConfig;
 
   class VncVirtualDisplay extends VirtualDisplay {
-    get xvfb_args() {
-      const args = super.xvfb_args;
+    serverEnv() {
+      return virtualDisplayServerEnv();
+    }
+
+    get xvfbArgs() {
+      const args = super.xvfbArgs;
       const idx = args.indexOf('0');
       if (idx > 0 && args[idx - 1] === '-screen') {
         const patched = [...args];
@@ -80,7 +95,7 @@ export async function register(app, ctx, pluginConfig = {}) {
       if (!proc || this.xvfbDisplayFilesCleanupRegistered) return super.kill();
 
       this.xvfbDisplayFilesCleanupRegistered = true;
-      const cleanup = () => removeXvfbDisplayFiles(this.display);
+      const cleanup = () => removeXvfbDisplayFiles(this._display);
       if (proc.exitCode === null) proc.once('exit', cleanup);
       else cleanup();
       return super.kill();
@@ -166,6 +181,22 @@ export async function register(app, ctx, pluginConfig = {}) {
       res.json(state);
     } catch (err) {
       log('error', 'storage_state export failed', { reqId: req.reqId, error: err.message });
+      res.status(500).json({ error: safeError(err) });
+    }
+  });
+
+  // --- HTTP endpoint: POST /sessions/:userId/front ---
+  app.post('/sessions/:userId/front', authMiddleware, async (req, res) => {
+    const userId = String(req.params.userId);
+    try {
+      const page = sessions.get(userId)?.context.pages().at(-1);
+      if (!page) {
+        return res.status(404).json({ error: `No browser window for userId="${userId}"` });
+      }
+      await page.bringToFront();
+      res.json({ ok: true });
+    } catch (err) {
+      log('error', 'bring to front failed', { reqId: req.reqId, userId, error: err.message });
       res.status(500).json({ error: safeError(err) });
     }
   });

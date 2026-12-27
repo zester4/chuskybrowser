@@ -20,7 +20,7 @@ describe('loadConfig', () => {
     expect(config.serverEnv.CHUSKY_BIND_HOST).toBe('127.0.0.1');
   });
 
-  test('prefers CAMOUFOX_EXECUTABLE for external Camoufox executable', () => {
+  test('prefers CAMOUFOX_EXECUTABLE for external browser executable', () => {
     process.env.CAMOUFOX_EXECUTABLE = '/nix/store/camoufox/bin/camoufox';
     process.env.CAMOUFOX_EXECUTABLE_PATH = '/ignored/camoufox';
     process.env.CHUSKY_EXECUTABLE_PATH = '/also-ignored/camoufox';
@@ -73,6 +73,19 @@ describe('loadConfig', () => {
     expect(() => loadConfig()).toThrow('CHUSKY_TIMEZONE must be a valid IANA timezone');
   });
 
+  test('configures an optional fingerprint OS and forwards it to subprocesses', () => {
+    delete process.env.CHUSKY_OS;
+    expect(loadConfig().fingerprintOs).toBeNull();
+
+    process.env.CHUSKY_OS = 'Windows';
+    const config = loadConfig();
+    expect(config.fingerprintOs).toBe('windows');
+    expect(config.serverEnv.CHUSKY_OS).toBe('Windows');
+
+    process.env.CHUSKY_OS = 'android';
+    expect(() => loadConfig()).toThrow('CHUSKY_OS must be windows, macos, or linux');
+  });
+
   test('configures and forwards the upload directory', () => {
     process.env.CHUSKY_UPLOADS_DIR = '/mounted/uploads';
 
@@ -116,7 +129,7 @@ describe('loadConfig', () => {
 
   test('configures browser RSS restart threshold', () => {
     delete process.env.BROWSER_RSS_RESTART_THRESHOLD_MB;
-    expect(loadConfig().browserRssRestartThresholdMb).toBe(1500);
+    expect(loadConfig().browserRssRestartThresholdMb).toBe(2000);
 
     process.env.BROWSER_RSS_RESTART_THRESHOLD_MB = '2048';
     expect(loadConfig().browserRssRestartThresholdMb).toBe(2048);
@@ -130,6 +143,40 @@ describe('loadConfig', () => {
     const config = loadConfig();
     expect(config.navigateTimeoutMs).toBe(60000);
     expect(config.serverEnv.NAVIGATE_TIMEOUT_MS).toBe('60000');
+  });
+
+  test('uses a positive scroll wheel timeout and forwards it to server subprocesses', () => {
+    delete process.env.CHUSKY_SCROLL_WHEEL_TIMEOUT_MS;
+    expect(loadConfig().scrollWheelTimeoutMs).toBe(2500);
+
+    process.env.CHUSKY_SCROLL_WHEEL_TIMEOUT_MS = '4000';
+    const configured = loadConfig();
+    expect(configured.scrollWheelTimeoutMs).toBe(4000);
+    expect(configured.serverEnv.CHUSKY_SCROLL_WHEEL_TIMEOUT_MS).toBe('4000');
+
+    for (const value of ['0', '-1', 'not-a-number', 'Infinity']) {
+      process.env.CHUSKY_SCROLL_WHEEL_TIMEOUT_MS = value;
+      expect(loadConfig().scrollWheelTimeoutMs).toBe(2500);
+    }
+    delete process.env.CHUSKY_SCROLL_WHEEL_TIMEOUT_MS;
+  });
+
+  test('uses a positive shutdown watchdog timeout and forwards it to server subprocesses', () => {
+    delete process.env.CHUSKY_SHUTDOWN_TIMEOUT_MS;
+    expect(loadConfig().shutdownTimeoutMs).toBe(45000);
+
+    process.env.CHUSKY_SHUTDOWN_TIMEOUT_MS = '60000';
+    const configured = loadConfig();
+    expect(configured.shutdownTimeoutMs).toBe(60000);
+    expect(configured.serverEnv.CHUSKY_SHUTDOWN_TIMEOUT_MS).toBe('60000');
+
+    for (const value of ['0', '-1', 'not-a-number', 'Infinity', '2147483648', '9007199254740992']) {
+      process.env.CHUSKY_SHUTDOWN_TIMEOUT_MS = value;
+      expect(loadConfig().shutdownTimeoutMs).toBe(45000);
+    }
+
+    process.env.CHUSKY_SHUTDOWN_TIMEOUT_MS = '2147483647';
+    expect(loadConfig().shutdownTimeoutMs).toBe(2147483647);
   });
 
   test('reads newPageTimeoutMs from chusky.config.json with a 10s fallback', () => {
