@@ -92,6 +92,125 @@ GET /sessions/{userId}/traces/{filename}
 
 Lists the trace files recorded for a user, and downloads one. Traces are only recorded for sessions opened with `trace: true`. See [sessions and tabs](/docs/sessions-and-tabs).
 
+## Move and read the page in more ways
+
+The SDK does not wrap these routes yet. They are the routes behind the newer MCP tools, and you can call them directly with the access key.
+
+### Back, forward and refresh
+
+```
+POST /tabs/{tabId}/back
+POST /tabs/{tabId}/forward
+POST /tabs/{tabId}/refresh
+```
+
+```json
+{ "userId": "customer-42" }
+```
+
+Moves through the tab's history or reloads the page. Take a new snapshot afterwards, because element references reset.
+
+### Activate a tab
+
+```
+POST /tabs/{tabId}/activate
+```
+
+```json
+{ "userId": "customer-42" }
+```
+
+Brings the tab to the front.
+
+### Press a key
+
+```
+POST /tabs/{tabId}/press
+```
+
+```json
+{ "userId": "customer-42", "key": "Escape" }
+```
+
+Sends one key, such as `Enter`, `Escape`, `Tab` or `ArrowDown`. Use `/type` to enter text.
+
+### Drag and mouse wheel
+
+```
+POST /tabs/{tabId}/drag
+POST /tabs/{tabId}/mouse-wheel
+```
+
+```json
+{ "userId": "customer-42", "start": { "x": 100, "y": 200 }, "end": { "x": 300, "y": 200 } }
+```
+
+```json
+{ "userId": "customer-42", "ref": "e9", "deltaY": 400 }
+```
+
+`/drag` makes a press, move and release between two points. `/mouse-wheel` scrolls over an element by `ref`, or over a point given as `x` and `y`. Use the wheel for scrollable containers and menus. Use `/scroll` to scroll the page.
+
+### Links, images and clickable elements
+
+```
+GET /tabs/{tabId}/links?userId=customer-42&limit=50&offset=0
+GET /tabs/{tabId}/images?userId=customer-42&limit=8
+GET /tabs/{tabId}/actionables?userId=customer-42&limit=200
+```
+
+- `/links` lists the page's links, one page at a time.
+- `/images` lists the page's images. Add `includeData=true` and `maxBytes` to include the image bytes, up to a byte cap.
+- `/actionables` lists the elements that can be clicked or filled, each with its reference.
+
+### Table rows
+
+```
+GET /tabs/{tabId}/tables/{tableId}/rows?userId=customer-42&offset=0&limit=50
+```
+
+Reads one page of rows from a table. Get `tableId` from a snapshot, for example `table-0`.
+
+### Accessibility tree
+
+```
+GET /tabs/{tabId}/ax?userId=customer-42
+```
+
+Returns the raw accessibility tree of the page, without element references. Use it to check how a page is built. To act on the page, use the snapshot.
+
+### Run a script before each page
+
+```
+POST /tabs/{tabId}/init-script
+```
+
+```json
+{ "userId": "customer-42", "script": "window.__seen = true;", "world": "main" }
+```
+
+Registers a script that runs in the page before every navigation in the tab. Use `world: "main"` (the default) so the script sees the page's own requests, or `"isolated"` to keep it out of the page. Scripts are dropped when the tab closes. This runs arbitrary JavaScript, so treat it like `/evaluate`.
+
+### Export and import a session's storage
+
+```
+GET /sessions/{userId}/storage_state
+POST /sessions/{userId}/local-storage
+```
+
+```json
+{
+  "origins": [
+    {
+      "origin": "https://example.com",
+      "localStorage": [{ "name": "theme", "value": "dark" }]
+    }
+  ]
+}
+```
+
+`/storage_state` returns the session's cookies and storage in the standard storage-state format. It contains sign-in data, so keep it on your server. `/local-storage` sets localStorage for up to 20 origins in the user's session. Only `http` and `https` origins are accepted.
+
 ## Watch a session live
 
 ```
