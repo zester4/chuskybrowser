@@ -7,7 +7,7 @@
 // Every command needs CHUSKYBROWSER_API_KEY and --user (the end user's id).
 // Output is JSON, so you can pipe it into jq or another script.
 // The API key is never printed.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { ChuskyClient } from './chusky-client.mjs';
 
 const USAGE = `cb -- command line for the chuskybrowser API
@@ -26,6 +26,29 @@ Tabs
   cb scroll <tabId> --user U [--direction down] [--amount 300]
   cb close <tabId> --user U
   cb end --user U                      close every tab for this user
+
+Move and go back or forward
+  cb back <tabId> --user U
+  cb forward <tabId> --user U
+  cb refresh <tabId> --user U
+  cb activate <tabId> --user U         bring the tab to the front
+
+Read the page
+  cb links <tabId> --user U [--offset 0] [--limit 50]
+  cb images <tabId> --user U
+  cb actionables <tabId> --user U [--limit 200]   clickable elements, with refs
+  cb ax <tabId> --user U               accessibility tree, for checking page structure
+  cb table-rows <tabId> --user U --table table-0 [--offset 0] [--limit 50]
+
+Act in more ways
+  cb mouse-wheel <tabId> --user U (--ref e9 | --x 100 --y 200) [--delta-y 400] [--delta-x 0]
+  cb drag <tabId> --user U --from 100,200 --to 300,200 [--steps 20] [--button left]
+  cb init-script <tabId> --user U (--script "..." | --file page.js) [--world main]
+
+Sessions and storage
+  cb storage-export --user U --out state.json   cookies and storage; keep this file private
+  cb storage-import --user U --file origins.json   [{origin, localStorage: [{name, value}]}]
+
 
 Hand a tab to a person
   cb handoff start <tabId> --user U [--reason "Sign in, then press Done"]
@@ -62,6 +85,19 @@ function needUser(flags) {
     throw new Error('Pass --user <id>, the end user this command acts for.');
   }
   return flags.user.trim();
+}
+
+function parsePoint(value, what) {
+  const m = typeof value === 'string' ? value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/) : null;
+  if (!m) throw new Error(`${what} must look like 100,200.`);
+  return { x: Number(m[1]), y: Number(m[2]) };
+}
+
+function optNumber(value, what) {
+  if (value === undefined || value === true) return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new Error(`${what} must be a number.`);
+  return n;
 }
 
 function needArg(value, what) {
@@ -157,8 +193,79 @@ async function run() {
       console.error('This link is for this user only. Do not share it.');
       return;
     }
+    case 'back':
+      print(await client.back(needArg(args[0], 'tab id')));
+      return;
+    case 'forward':
+      print(await client.forward(needArg(args[0], 'tab id')));
+      return;
+    case 'refresh':
+      print(await client.refresh(needArg(args[0], 'tab id')));
+      return;
+    case 'activate':
+      print(await client.activate(needArg(args[0], 'tab id')));
+      return;
+    case 'links':
+      print(await client.links(needArg(args[0], 'tab id'), { offset: optNumber(flags.offset, '--offset'), limit: optNumber(flags.limit, '--limit') }));
+      return;
+    case 'images':
+      print(await client.images(needArg(args[0], 'tab id')));
+      return;
+    case 'actionables':
+      print(await client.actionables(needArg(args[0], 'tab id'), { limit: optNumber(flags.limit, '--limit') }));
+      return;
+    case 'ax':
+      print(await client.ax(needArg(args[0], 'tab id')));
+      return;
+    case 'table-rows': {
+      const tabId = needArg(args[0], 'tab id');
+      const tableId = needArg(flags.table, '--table <id>, for example table-0');
+      print(await client.tableRows(tabId, tableId, { offset: optNumber(flags.offset, '--offset'), limit: optNumber(flags.limit, '--limit') }));
+      return;
+    }
+    case 'mouse-wheel': {
+      const tabId = needArg(args[0], 'tab id');
+      const point = flags.ref ? {} : { x: optNumber(flags.x, '--x'), y: optNumber(flags.y, '--y') };
+      if (!flags.ref && (point.x === undefined || point.y === undefined)) throw new Error('Pass --ref <ref>, or --x and --y.');
+      print(await client.mouseWheel(tabId, { ref: typeof flags.ref === 'string' ? flags.ref : undefined, ...point, deltaX: optNumber(flags['delta-x'], '--delta-x'), deltaY: optNumber(flags['delta-y'], '--delta-y') }));
+      return;
+    }
+    case 'drag': {
+      const tabId = needArg(args[0], 'tab id');
+      const start = parsePoint(needArg(flags.from, '--from x,y'), '--from');
+      const end = parsePoint(needArg(flags.to, '--to x,y'), '--to');
+      const button = typeof flags.button === 'string' ? flags.button : undefined;
+      print(await client.drag(tabId, { start, end, steps: optNumber(flags.steps, '--steps'), button }));
+      return;
+    }
+    case 'init-script': {
+      const tabId = needArg(args[0], 'tab id');
+      const script = typeof flags.file === 'string' ? readFileSync(flags.file, 'utf8') : needArg(flags.script, '--script "..." or --file <file.js>');
+      const world = typeof flags.world === 'string' ? flags.world : undefined;
+      print(await client.initScript(tabId, { script, world }));
+      return;
+    }
+    case 'storage-export': {
+      const state = await client.exportStorageState();
+      if (typeof flags.out === 'string') {
+        writeFileSync(flags.out, JSON.stringify(state, null, 2));
+        print({ saved: flags.out });
+        console.error('This file holds sign-in data. Keep it private.');
+        return;
+      }
+      print(state);
+      console.error('This output holds sign-in data. Keep it private.');
+      return;
+    }
+    case 'storage-import': {
+      const file = needArg(flags.file, '--file <origins.json>');
+      const origins = JSON.parse(readFileSync(file, 'utf8'));
+      print(await client.importLocalStorage(origins));
+      return;
+    }
     default:
-      throw new Error(`Unknown command "${cmd}". Run "cb help" for usage.`);
+      throw new Error(`Unknown command
+ "${cmd}". Run "cb help" for usage.`);
   }
 }
 
