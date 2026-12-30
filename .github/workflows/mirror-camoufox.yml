@@ -26,6 +26,7 @@ jobs:
 
           gh api "repos/${UPSTREAM_REPOSITORY}/releases/latest" > upstream-release.json
 
+          echo "DIAG tag=$(jq -r '.tag_name' upstream-release.json) assets=$(jq -r '[.assets[].name] | join(\", \")' upstream-release.json)"
           source_id=$(jq -er '.id | tostring' upstream-release.json)
           source_tag=$(jq -er '.tag_name' upstream-release.json)
           source_url=$(jq -er '.html_url' upstream-release.json)
