@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
 
           # The newest release is not always a build release: a tag can be published before its
-          # archives. Mirror the newest release that has Camoufox zip assets.
-          gh api "repos/${UPSTREAM_REPOSITORY}/releases?per_page=20" > upstream-releases.json
+          # archives. Mirror the newest release that has Camoufox zip assets (all releases are searched).
+          gh api --paginate "repos/${UPSTREAM_REPOSITORY}/releases?per_page=100" | jq -s 'add // []' > upstream-releases.json
           if ! jq -e '[.[] | select(any(.assets[]; .name | test("^camoufox-[A-Za-z0-9._-]+\\.zip$")))] | first' upstream-releases.json > upstream-release.json; then
             echo "No recent upstream release has Camoufox zip assets yet. Nothing to mirror."
             echo "has_release=false" >> "$GITHUB_OUTPUT"
