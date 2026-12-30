@@ -213,6 +213,40 @@ class ChuskyClient:
     def images(self, tab_id):
         return self._call("GET", f"/tabs/{_enc(tab_id)}/images")
 
+    def actionables(self, tab_id, limit=None):
+        """Clickable elements, each with a ref you can pass to click, type or select."""
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/actionables", query={"limit": limit})
+
+    def ax(self, tab_id):
+        """The accessibility tree of the page. Use it to check page structure; snapshot() is for acting."""
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/ax")
+
+    def table_rows(self, tab_id, table_id, offset=None, limit=None):
+        """One page of rows from a table. table_id comes from a snapshot, for example "table-0"."""
+        return self._call("GET", f"/tabs/{_enc(tab_id)}/tables/{_enc(table_id)}/rows",
+                          query={"offset": offset, "limit": limit})
+
+    def activate(self, tab_id):
+        """Bring a tab to the front."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/activate")
+
+    def mouse_wheel(self, tab_id, ref=None, x=None, y=None, delta_x=None, delta_y=None):
+        """Scroll over an element (ref) or a point (x, y). delta_y is the vertical amount."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/mouse-wheel", body={
+            "ref": ref, "x": x, "y": y, "deltaX": delta_x, "deltaY": delta_y,
+        })
+
+    def drag(self, tab_id, start, end, steps=None, button=None):
+        """Press and drag from start to end, each {"x": n, "y": n}. button: left (default), right or middle."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/drag", body={
+            "start": start, "end": end, "steps": steps, "button": button,
+        })
+
+    def init_script(self, tab_id, script, world=None):
+        """Run a script before every navigation in this tab. world: "main" (default) or "isolated". Dropped when the tab closes."""
+        return self._call("POST", f"/tabs/{_enc(tab_id)}/init-script", body={"script": script, "world": world})
+
+
     def stats(self, tab_id):
         return self._call("GET", f"/tabs/{_enc(tab_id)}/stats")
 
@@ -234,6 +268,16 @@ class ChuskyClient:
     def control_link(self, tab_id, ttl_seconds=3600):
         """A link that lets the person control the tab. Needs an active handoff. Same as viewer_link(control=True)."""
         return self.viewer_link(tab_id, control=True, ttl_seconds=ttl_seconds)
+
+    # ----- sessions and storage -----
+
+    def export_storage_state(self):
+        """The session's cookies and localStorage, in the standard storage-state format. Contains sign-in data: keep it server-side."""
+        return self._call("GET", f"/sessions/{_enc(self.user_id)}/storage_state")
+
+    def import_local_storage(self, origins):
+        """origins: [{"origin": "https://example.com", "localStorage": [{"name": n, "value": v}]}], up to 20 origins."""
+        return self._call("POST", f"/sessions/{_enc(self.user_id)}/local-storage", body={"origins": origins})
 
     # ----- traces, sessions, proxy and cookies -----
 

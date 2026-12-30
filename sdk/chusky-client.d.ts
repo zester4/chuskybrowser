@@ -149,6 +149,13 @@ export declare class ChuskyClient {
   snapshot(tabId: string, options?: { offset?: number }): Promise<Snapshot>;
   screenshot(tabId: string): Promise<Buffer>;
   links(tabId: string, options?: { offset?: number; limit?: number }): Promise<unknown>;
+  actionables(tabId: string, options?: { limit?: number }): Promise<unknown>;
+  ax(tabId: string): Promise<unknown>;
+  tableRows(tabId: string, tableId: string, options?: { offset?: number; limit?: number }): Promise<unknown>;
+  activate(tabId: string): Promise<unknown>;
+  mouseWheel(tabId: string, options: { ref?: string; x?: number; y?: number; deltaX?: number; deltaY?: number }): Promise<unknown>;
+  drag(tabId: string, options: { start: { x: number; y: number }; end: { x: number; y: number }; steps?: number; button?: "left" | "right" | "middle" }): Promise<unknown>;
+  initScript(tabId: string, options: { script: string; world?: "main" | "isolated" }): Promise<unknown>;
   downloads(tabId: string): Promise<unknown>;
   listTraces(): Promise<unknown>;
   extract(tabId: string, options?: { kinds?: string[]; schema?: unknown }): Promise<unknown>;
@@ -166,6 +173,10 @@ export declare class ChuskyClient {
   startHandoff(tabId: string, options: { reason: string; idleMs?: number }): Promise<unknown>;
   release(tabId: string): Promise<unknown>;
   viewerLink(tabId: string, options?: { control?: boolean; ttlSeconds?: number }): Promise<string>;
+
+  // Sessions
+  exportStorageState(): Promise<unknown>;
+  importLocalStorage(origins: { origin: string; localStorage: { name: string; value: string }[] }[]): Promise<unknown>;
 
   // Cards
   enrolCard(options?: { addAnother?: boolean }): Promise<EnrolResult>;

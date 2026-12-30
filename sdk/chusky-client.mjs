@@ -112,6 +112,30 @@ export class ChuskyClient {
   }
 
   images(tabId) { return this.#call('GET', `/tabs/${enc(tabId)}/images`, { query: { userId: this.#user } }); }
+  // Clickable elements, each with a ref you can pass to click/type/select.
+  actionables(tabId, { limit } = {}) {
+    return this.#call('GET', `/tabs/${enc(tabId)}/actionables`, { query: { userId: this.#user, limit } });
+  }
+  // The accessibility tree of the page. Use it to check page structure; snapshot() is for acting.
+  ax(tabId) { return this.#call('GET', `/tabs/${enc(tabId)}/ax`, { query: { userId: this.#user } }); }
+  // One page of rows from a table. tableId comes from a snapshot, for example "table-0".
+  tableRows(tabId, tableId, { offset, limit } = {}) {
+    return this.#call('GET', `/tabs/${enc(tabId)}/tables/${enc(tableId)}/rows`, { query: { userId: this.#user, offset, limit } });
+  }
+  // Bring a tab to the front.
+  activate(tabId) { return this.#call('POST', `/tabs/${enc(tabId)}/activate`, { body: { userId: this.#user } }); }
+  // Scroll over an element (ref) or a point (x, y). deltaY is the vertical amount.
+  mouseWheel(tabId, { ref, x, y, deltaX, deltaY } = {}) {
+    return this.#call('POST', `/tabs/${enc(tabId)}/mouse-wheel`, { body: { userId: this.#user, ref, x, y, deltaX, deltaY } });
+  }
+  // Press and drag from start to end, each { x, y }. button: left (default), right or middle.
+  drag(tabId, { start, end, steps, button } = {}) {
+    return this.#call('POST', `/tabs/${enc(tabId)}/drag`, { body: { userId: this.#user, start, end, steps, button } });
+  }
+  // Run a script before every navigation in this tab. world: "main" (default) or "isolated". Dropped when the tab closes.
+  initScript(tabId, { script, world } = {}) {
+    return this.#call('POST', `/tabs/${enc(tabId)}/init-script`, { body: { userId: this.#user, script, world } });
+  }
   downloads(tabId) { return this.#call('GET', `/tabs/${enc(tabId)}/downloads`, { query: { userId: this.#user } }); }
   stats(tabId) { return this.#call('GET', `/tabs/${enc(tabId)}/stats`, { query: { userId: this.#user } }); }
 
@@ -210,6 +234,13 @@ export class ChuskyClient {
   // cookies: [{ name, value, domain, path, expires, httpOnly, secure, sameSite }]
   importCookies(cookies) {
     return this.#call('POST', `/sessions/${enc(this.#user)}/cookies`, { body: { cookies } });
+  }
+
+  // The session's cookies and localStorage, in the standard storage-state format. Contains sign-in data: keep it server-side.
+  exportStorageState() { return this.#call('GET', `/sessions/${enc(this.#user)}/storage_state`); }
+  // origins: [{ origin: "https://example.com", localStorage: [{ name, value }] }], up to 20 origins.
+  importLocalStorage(origins) {
+    return this.#call('POST', `/sessions/${enc(this.#user)}/local-storage`, { body: { origins } });
   }
 
   // ----- Cards, purchases, presets, merchants -----
