@@ -39,6 +39,27 @@ cb scroll <tabId> --user test-1 --direction down --amount 300
 cb close <tabId> --user test-1
 cb end --user test-1                       # close every tab for this user
 
+# Move and read the page
+cb back <tabId> --user test-1
+cb forward <tabId> --user test-1
+cb refresh <tabId> --user test-1
+cb activate <tabId> --user test-1
+cb links <tabId> --user test-1 --offset 0 --limit 50
+cb images <tabId> --user test-1
+cb actionables <tabId> --user test-1 --limit 200   # clickable elements, with refs
+cb ax <tabId> --user test-1                        # accessibility tree, for checking structure
+cb table-rows <tabId> --user test-1 --table table-0 --limit 50
+
+# Act in more ways
+cb mouse-wheel <tabId> --user test-1 --ref e9 --delta-y 400
+cb mouse-wheel <tabId> --user test-1 --x 100 --y 200 --delta-y 400
+cb drag <tabId> --user test-1 --from 100,200 --to 300,200 --steps 20 --button left
+cb init-script <tabId> --user test-1 --file page.js --world isolated
+
+# Sessions and storage (the output holds sign-in data: keep it private)
+cb storage-export --user test-1 --out state.json
+cb storage-import --user test-1 --file origins.json   # [{"origin": "https://example.com", "localStorage": [{"name": "a", "value": "b"}]}]
+
 # Hand a tab to a person
 cb handoff start <tabId> --user test-1 --reason "Sign in, then press Done"
 cb link <tabId> --user test-1 --control    # a live view link for this user only
