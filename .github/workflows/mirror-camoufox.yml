@@ -24,7 +24,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          gh api "repos/${UPSTREAM_REPOSITORY}/releases/latest" > upstream-release.json
+          # The newest release is not always a build release: a tag can be published before its
+          # archives. Mirror the newest release that has Camoufox zip assets.
+          gh api "repos/${UPSTREAM_REPOSITORY}/releases?per_page=20" > upstream-releases.json
+          if ! jq -e '[.[] | select(any(.assets[]; .name | test("^camoufox-[A-Za-z0-9._-]+\\.zip$")))] | first' upstream-releases.json > upstream-release.json; then
+            echo "No recent upstream release has Camoufox zip assets yet. Nothing to mirror."
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           source_id=$(jq -er '.id | tostring' upstream-release.json)
           source_tag=$(jq -er '.tag_name' upstream-release.json)
@@ -44,6 +51,7 @@ jobs:
             exit 1
           fi
 
+          echo "has_release=true" >> "$GITHUB_OUTPUT"
           echo "source_id=${source_id}" >> "$GITHUB_OUTPUT"
           echo "source_tag=${source_tag}" >> "$GITHUB_OUTPUT"
           echo "source_url=${source_url}" >> "$GITHUB_OUTPUT"
@@ -53,6 +61,7 @@ jobs:
 
       - name: Skip an already mirrored release
         id: existing
+        if: steps.upstream.outputs.has_release == 'true'
         shell: bash
         env:
           MIRROR_TAG: ${{ steps.upstream.outputs.mirror_tag }}
@@ -68,7 +77,7 @@ jobs:
           fi
 
       - name: Download browser archives and create checksums
-        if: steps.existing.outputs.skip != 'true'
+        if: steps.upstream.outputs.has_release == 'true' && steps.existing.outputs.skip != 'true'
         shell: bash
         env:
           MIRROR_TAG: ${{ steps.upstream.outputs.mirror_tag }}
@@ -137,7 +146,7 @@ jobs:
           EOF
 
       - name: Publish backup release
-        if: steps.existing.outputs.skip != 'true'
+        if: steps.upstream.outputs.has_release == 'true' && steps.existing.outputs.skip != 'true'
         shell: bash
         env:
           MIRROR_TAG: ${{ steps.upstream.outputs.mirror_tag }}
